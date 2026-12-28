@@ -1,30 +1,38 @@
 package com.ultron.phone
 
+import android.app.ActivityOptions
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.provider.Settings
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.ImageView
-import kotlin.math.abs
+import kotlin.math.hypot
 
 /**
  * Draggable glowing Floating Mini-Orb overlay (Chat Head) with magnetic edge snap.
- * Single tap summons Ultron Mobile directly into listening mode; long press dismisses.
+ * Single tap summons Ultron Mobile directly into listening mode (Android 14+ BAL-safe);
+ * long press (~700ms) gives haptic confirmation and dismisses.
  */
 class FloatingOrbService : Service() {
     private var wm: WindowManager? = null
     private var orbView: View? = null
     private var params: WindowManager.LayoutParams? = null
     private var accentColor: Int = Color.parseColor("#ff2a1f")
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -53,20 +61,70 @@ class FloatingOrbService : Service() {
         orbView?.background = buildBackground()
     }
 
+    /**
+     * Launch MainActivity reliably from any background app on Android 10–16+ (including Samsung OneUI / MIUI).
+     * Uses PendingIntent + MODE_BACKGROUND_ACTIVITY_START_ALLOWED on Android 14+ with direct startActivity fallback.
+     */
+    private fun openUltron() {
+        UltronBridge.postAutoListen()
+        val launch = Intent(this, MainActivity::class.java).apply {
+            action = Intent.ACTION_MAIN
+            addCategory(Intent.CATEGORY_LAUNCHER)
+            addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                    Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
+                    Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED,
+            )
+            putExtra(UltronBridge.EXTRA_AUTO_LISTEN, true)
+        }
+
+        val launched = runCatching {
+            val pi = PendingIntent.getActivity(
+                this,
+                7701,
+                launch,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                val opts = ActivityOptions.makeBasic()
+                    .setPendingIntentBackgroundActivityStartMode(
+                        ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED,
+                    )
+                    .toBundle()
+                pi.send(this, 0, null, null, null, null, opts)
+            } else {
+                pi.send()
+            }
+            true
+        }.getOrDefault(false)
+
+        if (!launched) {
+            runCatching { startActivity(launch) }
+        }
+    }
+
     private fun showOrb() {
         val manager = getSystemService(WINDOW_SERVICE) as WindowManager
         wm = manager
         val size = dp(58)
+        // Generous touch slop so thumb jitter on high-DPI displays never cancels a tap.
+        val touchSlop = maxOf(ViewConfiguration.get(this).scaledTouchSlop, dp(16)).toFloat()
+
         val container = FrameLayout(this).apply {
             background = buildBackground()
             elevation = dp(10).toFloat()
             contentDescription = "Ask Ultron"
+            isClickable = true
+            isFocusable = false
         }
         val icon = ImageView(this).apply {
             setImageResource(R.mipmap.ic_launcher_round)
             scaleType = ImageView.ScaleType.CENTER_CROP
             val pad = dp(4)
             setPadding(pad, pad, pad, pad)
+            isClickable = false
+            isFocusable = false
         }
         container.addView(icon, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
 
@@ -94,47 +152,64 @@ class FloatingOrbService : Service() {
         var downY = 0f
         var startX = 0
         var startY = 0
-        var downTime = 0L
         var moved = false
+        var longPressed = false
 
-        container.setOnTouchListener { _, ev ->
-            when (ev.action) {
+        val longPressJob = Runnable {
+            if (!moved) {
+                longPressed = true
+                container.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                stopSelf()
+            }
+        }
+
+        container.setOnTouchListener { v, ev ->
+            when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     downX = ev.rawX
                     downY = ev.rawY
                     startX = lp.x
                     startY = lp.y
-                    downTime = System.currentTimeMillis()
                     moved = false
+                    longPressed = false
+                    v.animate().scaleX(0.9f).scaleY(0.9f).setDuration(90).start()
+                    mainHandler.removeCallbacks(longPressJob)
+                    mainHandler.postDelayed(longPressJob, 700L)
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    val dx = (ev.rawX - downX).toInt()
-                    val dy = (ev.rawY - downY).toInt()
-                    if (abs(dx) > dp(6) || abs(dy) > dp(6)) moved = true
-                    lp.x = startX + dx
-                    lp.y = (startY + dy).coerceIn(dp(36), dm.heightPixels - size - dp(48))
-                    runCatching { manager.updateViewLayout(container, lp) }
+                    val dx = ev.rawX - downX
+                    val dy = ev.rawY - downY
+                    if (!moved && hypot(dx.toDouble(), dy.toDouble()) > touchSlop) {
+                        moved = true
+                        mainHandler.removeCallbacks(longPressJob)
+                    }
+                    if (moved) {
+                        lp.x = startX + dx.toInt()
+                        lp.y = (startY + dy.toInt()).coerceIn(dp(36), dm.heightPixels - size - dp(48))
+                        runCatching { manager.updateViewLayout(container, lp) }
+                    }
                     true
                 }
                 MotionEvent.ACTION_UP -> {
-                    val held = System.currentTimeMillis() - downTime
-                    if (!moved && held >= 650L) {
-                        // Long press dismisses the floating orb cleanly.
-                        stopSelf()
+                    mainHandler.removeCallbacks(longPressJob)
+                    v.animate().scaleX(1f).scaleY(1f).setDuration(110).start()
+                    if (longPressed) {
+                        // Already dismissed by longPressJob.
                     } else if (!moved) {
-                        // Single tap summons Ultron Mobile directly into voice listening.
-                        val launch = Intent(this, MainActivity::class.java).apply {
-                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                            putExtra(UltronBridge.EXTRA_AUTO_LISTEN, true)
-                        }
-                        startActivity(launch)
+                        v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                        openUltron()
                     } else {
                         // Magnetic snap to nearest left or right screen edge.
                         val margin = dp(10)
                         lp.x = if (lp.x + size / 2 < dm.widthPixels / 2) margin else dm.widthPixels - size - margin
                         runCatching { manager.updateViewLayout(container, lp) }
                     }
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    mainHandler.removeCallbacks(longPressJob)
+                    v.animate().scaleX(1f).scaleY(1f).setDuration(110).start()
                     true
                 }
                 else -> false
@@ -146,6 +221,7 @@ class FloatingOrbService : Service() {
     }
 
     override fun onDestroy() {
+        mainHandler.removeCallbacksAndMessages(null)
         UltronBridge.floatingOrbRunning = false
         orbView?.let { v -> runCatching { wm?.removeView(v) } }
         orbView = null

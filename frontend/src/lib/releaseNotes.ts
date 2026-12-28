@@ -6,6 +6,12 @@ export type Notes = { version: string; items: [title: string, text: string][] };
 
 export const NOTES: Notes[] = [
   {
+    version: '1.3.1',
+    items: [
+      ['Floating Mini-Orb Tap Fix', 'Fixed tapping the Floating Mini-Orb not opening Ultron on Android 14+ devices using PendingIntent background launch, smoother touch-slop detection, and tactile press bounce feedback.'],
+    ],
+  },
+  {
     version: '1.3.0',
     items: [
       ['Futuristic Holographic Media Player', 'Rotating neon Holo-Disc with a real-time 40-band radial FFT audio spectrum visualizer synced to every theme color.'],
