@@ -27,7 +27,7 @@ import { answer, cloudNames, errorText, forgetPcKeys, gemmaState, openKeyPage, p
 import { hydrateVault } from '../lib/vault';
 import { parseCommand, runCommand } from '../lib/commands';
 import { routineCommand } from '../lib/routines';
-import { fly, pilotState, whenPilotReady } from '../lib/pilot';
+import { fly, haltPilot, pilotState, whenPilotReady } from '../lib/pilot';
 import { lessons, parseTask, runTask } from '../lib/teach';
 import { facts, HANDS_NOTE, HANDS_SAID, memoryCommand, memoryNote, recitesHands } from '../lib/skills';
 import { PhoneVision } from '../components/PhoneVision';
@@ -37,6 +37,8 @@ import { ErrorReportPanel } from '../components/ErrorReportPanel';
 import type { ErrorReportInput } from '../lib/errorReport';
 import { ACCENTS, PERF_PROFILES, resolveAccent, resolveFont, themeVars, type Accent, type FontId, type PerfMode } from '../lib/themes';
 import { drawArcReactor, drawLiquidMercury, drawMatrixSwarm, resolveAmbientBg, resolveOrbStyle, type AmbientBg, type OrbStyle } from '../lib/hudCores';
+import { looksLikePhoneTask, parseAutoPilotIntent } from '../lib/autopilot';
+import type { MissionLog } from '../components/AutoPilotDeck';
 import { AMBIENT_CHANNELS, parseMediaPlayerIntent, ultronMedia } from '../lib/mediaPlayer';
 import { PERSONA_KEYS, personaPrompt, resolvePersona, type PersonaId } from '../lib/personas';
 import { authenticateBiometric, consumePendingIntent, listenProEvents } from '../lib/pro';
@@ -88,6 +90,7 @@ export type Settings = {
   tacticalHud?: boolean;
   orbGestures?: boolean;
   ambientBg?: AmbientBg;
+  autoPilot?: boolean;
   ears: 'browser' | 'whisper'; // browser = Edge/Chrome cloud recognition, live + fast
   lang: 'en-IN' | 'ta-IN' | 'en-GB' | 'en-US' | 'hi-IN' | 'pt-BR' | 'es-ES';
   engine: 'ultron' | 'browser' | 'kokoro';
@@ -120,6 +123,7 @@ const DEFAULTS: Settings = {
   tacticalHud: true,
   orbGestures: true,
   ambientBg: 'aurora',
+  autoPilot: false,
   ears: 'browser',
   lang: 'en-IN',
   engine: 'ultron',
@@ -494,6 +498,8 @@ export function UltronPage() {
   // Kept on the PC, so it also applies to the desktop voice and Telegram. null: no PC to ask.
   const [adhd, setAdhd] = useState<boolean | null>(null);
   const [lastReplyMs, setLastReplyMs] = useState<number | null>(null);
+  const [runningMission, setRunningMission] = useState<string | null>(null);
+  const [missionLog, setMissionLog] = useState<MissionLog[]>([]);
   useEffect(() => {
     if (!showSettings) return;
     fetch(hub() + '/v1/ultron/accessibility', { headers: authHeaders() })
@@ -1079,11 +1085,55 @@ export function UltronPage() {
         return resume();
       }
       if (onPhone() && !sharedImage && /^\W*(start |open |turn on )?pilot( mode)?( on)?\W*$/i.test(text)) {
-        if (!flyingRef.current) tapPilot();
+        setSheet('autopilot');
         abortRef.current = null;
         return go('idle');
       }
-      const mediaIntent = onPhone() && !sharedImage ? parseMediaPlayerIntent(text) : null;
+      const apIntent = onPhone() && !sharedImage ? parseAutoPilotIntent(text) : null;
+      let forcedMission: string | null = null;
+      if (apIntent) {
+        if (apIntent.type === 'on') {
+          const st = await pilotState();
+          update({ autoPilot: true });
+          const msg = st === 'ready'
+            ? 'Auto-Pilot enabled. Give me any multi-step app task and I will drive your screen automatically.'
+            : 'Auto-Pilot switched on. Enable Ultron Pilot in Android Accessibility once so I can tap for you.';
+          if (st !== 'ready') setSheet('autopilot');
+          say({ role: 'ultron', text: msg });
+          go('speaking');
+          await playBrowser(msg, runId);
+          if (runId !== runIdRef.current) return;
+          abortRef.current = null;
+          return resume();
+        }
+        if (apIntent.type === 'off') {
+          update({ autoPilot: false });
+          setFlying(false);
+          void haltPilot();
+          setRunningMission(null);
+          const msg = 'Auto-Pilot turned off.';
+          say({ role: 'ultron', text: msg });
+          go('speaking');
+          await playBrowser(msg, runId);
+          if (runId !== runIdRef.current) return;
+          abortRef.current = null;
+          return resume();
+        }
+        if (apIntent.type === 'open') {
+          setSheet('autopilot');
+          const msg = 'Opening Ultron Auto-Pilot Command Center.';
+          say({ role: 'ultron', text: msg });
+          go('speaking');
+          await playBrowser(msg, runId);
+          if (runId !== runIdRef.current) return;
+          abortRef.current = null;
+          return resume();
+        }
+        if (apIntent.type === 'run') {
+          forcedMission = apIntent.task;
+        }
+      }
+      const mediaIntent = onPhone() && !sharedImage && !forcedMission ? parseMediaPlayerIntent(text) : null;
       if (mediaIntent) {
         let replyText = '';
         if (mediaIntent.type === 'open') {
@@ -1105,19 +1155,19 @@ export function UltronPage() {
       }
       // A task you taught comes first: its name may read like a command ("open YouTube and…").
       const known = onPhone() && !sharedImage ? await lessons() : [];
-      const task = onPhone() && !sharedImage ? parseTask(text, known.map((l) => l.name)) : null;
+      const task = onPhone() && !sharedImage ? parseTask(forcedMission ?? text, known.map((l) => l.name)) : null;
       if (task && (task.do === 'learn' || task.do === 'replay')) {
         const state = await pilotState();
         if (state !== 'ready') {
-          setPilotCard(state);
+          setSheet('autopilot');
           abortRef.current = null;
           return go('idle');
         }
       }
-      const newLook = onPhone() && !sharedImage && !task ? lookCommand(text) : null;
+      const newLook = onPhone() && !sharedImage && !forcedMission && !task ? lookCommand(text) : null;
       if (newLook) setLook(newLook);
-      const routine = onPhone() && !sharedImage && !task && !newLook ? await routineCommand(text, () => runId === runIdRef.current) : null;
-      const command = onPhone() && !sharedImage && !task && !newLook && !routine ? parseCommand(text, isSynced()) : null;
+      const routine = onPhone() && !sharedImage && !forcedMission && !task && !newLook ? await routineCommand(text, () => runId === runIdRef.current) : null;
+      const command = onPhone() && !sharedImage && !forcedMission && !task && !newLook && !routine ? parseCommand(text, isSynced()) : null;
       let mediaLocalReply: string | null = null;
       if (command && ultronMedia.snapshot().mode !== 'idle') {
         if (command.action === 'pause' && ultronMedia.snapshot().playing) {
@@ -1138,7 +1188,7 @@ export function UltronPage() {
         (task && (await runTask(task, known, abort.signal))) ||
         (newLook && LOOK_SAID[newLook]) ||
         routine ||
-        (onPhone() && !sharedImage && !isSynced() && memoryCommand(text)) ||
+        (onPhone() && !sharedImage && !forcedMission && !isSynced() && memoryCommand(text)) ||
         mediaLocalReply ||
         (command && (await runCommand(command)));
       if (runId !== runIdRef.current) return;
@@ -1150,8 +1200,28 @@ export function UltronPage() {
         abortRef.current = null;
         return resume();
       }
-      if (onPhone() && !sharedImage && flyingRef.current) {
-        const said = await fly(text, loadLink(), abort.signal);
+      const autoDrive = onPhone() && !sharedImage && (!!forcedMission || flyingRef.current || (!!s.autoPilot && looksLikePhoneTask(text)));
+      if (autoDrive) {
+        const missionText = forcedMission ?? text;
+        const st = await pilotState();
+        if (st !== 'ready') {
+          setSheet('autopilot');
+          const msg = st === 'old'
+            ? 'Auto-Pilot needs Android 11 or newer.'
+            : 'Enable Ultron Pilot in Android Accessibility first — I opened the Auto-Pilot panel for you.';
+          say({ role: 'ultron', text: msg });
+          go('speaking');
+          await playBrowser(msg, runId);
+          if (runId !== runIdRef.current) return;
+          abortRef.current = null;
+          return resume();
+        }
+        const mid = `m-${Date.now()}`;
+        setRunningMission(missionText);
+        setMissionLog((prev) => [{ id: mid, task: missionText, status: 'running' as const }, ...prev].slice(0, 12));
+        const said = await fly(missionText, loadLink(), abort.signal);
+        setRunningMission(null);
+        setMissionLog((prev) => prev.map((m) => (m.id === mid ? { ...m, status: 'done' as const, result: said } : m)));
         if (runId !== runIdRef.current) return;
         say({ role: 'ultron', text: said });
         go('speaking');
@@ -2141,6 +2211,26 @@ export function UltronPage() {
           perf={settings.perf}
           replyMs={lastReplyMs}
           onSpeakReply={speakReply}
+          autoPilot={settings.autoPilot}
+          onToggleAutoPilot={(on) => {
+            update({ autoPilot: on });
+            if (!on) {
+              setFlying(false);
+              void haltPilot();
+              setRunningMission(null);
+            }
+          }}
+          runningMission={runningMission}
+          missionLog={missionLog}
+          onLaunchMission={(task) => ask(`auto pilot: ${task}`)}
+          onCheckUpgrade={() => (updates.update ? updates.show() : updates.check())}
+          onAiGatherFeatures={(focus) =>
+            ask(
+              focus
+                ? `Gather the latest AI mobile engineering ideas and draft a concrete TypeScript/Kotlin code upgrade plan for Ultron Mobile focused on: ${focus}`
+                : 'Gather the top 5 latest cutting-edge AI mobile assistant features and propose concrete TypeScript/Kotlin upgrades we can add to Ultron Mobile next.',
+            )
+          }
           orb={<canvas key={`${settings.orb}-${settings.perf}${orbRun}`} ref={canvasRef} className="jv-canvas" />}
           activity={
             stats?.actions?.length ? (

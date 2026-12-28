@@ -12,6 +12,7 @@ object UltronBridge {
     const val EXTRA_QUICK_ACTION = "com.ultron.phone.QUICK_ACTION"
 
     @Volatile var floatingOrbRunning: Boolean = false
+    @Volatile var appForeground: Boolean = false
 
     private val autoListen = AtomicBoolean(false)
     @Volatile private var shareText: String? = null

@@ -37,6 +37,16 @@ class MainActivity : TauriActivity() {
     handleIncomingIntent(intent)
   }
 
+  override fun onResume() {
+    super.onResume()
+    UltronBridge.appForeground = true
+  }
+
+  override fun onPause() {
+    UltronBridge.appForeground = false
+    super.onPause()
+  }
+
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
     setIntent(intent)

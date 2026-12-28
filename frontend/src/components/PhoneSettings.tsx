@@ -401,6 +401,12 @@ export function PhoneSettings(p: Props) {
           <>
             <Card>
               <Switch
+                name="Auto-Pilot Mode"
+                now="Automatically execute multi-step app tasks (YouTube, WhatsApp, Chrome, Amazon) hands-free"
+                on={!!s.autoPilot}
+                onFlip={(on) => update({ autoPilot: on })}
+              />
+              <Switch
                 name="Floating Mini-Orb"
                 now="Draggable Ultron chat-head over any app (tap to talk, long-press to close)"
                 on={orbOn}

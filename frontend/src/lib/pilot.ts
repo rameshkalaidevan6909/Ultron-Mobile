@@ -21,6 +21,7 @@ export function whenPilotReady(ready: () => void): () => void {
   return stop;
 }
 export const allowPilot = () => invoke('plugin:ultronpilot|allow').catch(() => undefined);
+export const haltPilot = () => invoke('plugin:ultronpilot|halt').catch(() => undefined);
 
 /** The clouds that may drive, in your order. Gemma is too slow for it, so it never does. */
 export const pilotRoutes = (link: PhoneLink, pc = pcKeys()) =>

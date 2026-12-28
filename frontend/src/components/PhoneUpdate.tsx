@@ -95,19 +95,19 @@ export function UpdateSheet({ s }: { s: UpdateState }) {
           </svg>
           {loading ? <b>{percent}%</b> : step === 'ready' ? <Check size={34} aria-hidden /> : <ArrowDown size={34} aria-hidden />}
         </div>
-        <h2 id="up-title">Ultron {s.update.version} is here</h2>
-        <p className="ph-fine">You have {s.mine.split('-')[0]}. The download is {s.update.mb} MB.</p>
+        <h2 id="up-title">Upgrade to Ultron {s.update.version}?</h2>
+        <p className="ph-fine">Current: v{s.mine.split('-')[0]} → New: v{s.update.version} ({s.update.mb} MB). Needs your permission to download &amp; install.</p>
         {s.update.news.length > 0 && <ul>{s.update.news.map((n) => <li key={n}>{n}</li>)}</ul>}
         {step === 'failed' ? (
           <p className="up-error" role="alert">{s.error}</p>
         ) : (
-          <p className="ph-fine">{step === 'ready' ? 'Downloaded. Android asks you to confirm.' : 'Your settings, keys and memory stay. The first time, Android asks you to allow installs from Ultron.'}</p>
+          <p className="ph-fine">{step === 'ready' ? 'Verified via SHA-256. Tap below to confirm install.' : 'Your settings, keys and memory stay safe. Nothing installs without your approval.'}</p>
         )}
         <div className="up-do">
           <button className="ph-start" disabled={loading} onClick={() => void s.go()}>
-            {loading ? 'Downloading' : step === 'ready' ? 'Install' : step === 'failed' ? 'Try again' : 'Install now'}
+            {loading ? 'Downloading…' : step === 'ready' ? 'Allow & Install' : step === 'failed' ? 'Try again' : 'Allow & Upgrade'}
           </button>
-          <button className="up-later" autoFocus onClick={s.close}>{loading ? 'Hide' : 'Later'}</button>
+          <button className="up-later" autoFocus onClick={s.close}>{loading ? 'Hide' : 'Not now'}</button>
         </div>
       </section>
     </div>

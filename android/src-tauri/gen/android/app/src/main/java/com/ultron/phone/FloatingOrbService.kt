@@ -1,5 +1,6 @@
 package com.ultron.phone
 
+import android.app.ActivityManager
 import android.app.ActivityOptions
 import android.app.PendingIntent
 import android.app.Service
@@ -20,12 +21,16 @@ import android.view.ViewConfiguration
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.ImageView
+import android.widget.Toast
 import kotlin.math.hypot
 
 /**
  * Draggable glowing Floating Mini-Orb overlay (Chat Head) with magnetic edge snap.
- * Single tap summons Ultron Mobile directly into listening mode (Android 14+ BAL-safe);
- * long press (~700ms) gives haptic confirmation and dismisses.
+ * Single tap summons Ultron Mobile reliably across Android 10–16+ (including Samsung OneUI & MIUI):
+ *   1) Direct startActivity() via Android's visible TYPE_APPLICATION_OVERLAY BAL exemption
+ *   2) ActivityManager.appTasks.moveToFront() for already-running background tasks
+ *   3) Dual-opt-in PendingIntent (Creator + Sender BAL mode for API 34/35/36+) fallback
+ * Long press (~700ms) gives haptic confirmation and dismisses.
  */
 class FloatingOrbService : Service() {
     private var wm: WindowManager? = null
@@ -53,7 +58,7 @@ class FloatingOrbService : Service() {
 
     private fun buildBackground(): GradientDrawable = GradientDrawable().apply {
         shape = GradientDrawable.OVAL
-        setColor(Color.parseColor("#E6060204"))
+        setColor(Color.parseColor("#EE070306"))
         setStroke(dp(2), accentColor)
     }
 
@@ -61,59 +66,102 @@ class FloatingOrbService : Service() {
         orbView?.background = buildBackground()
     }
 
-    /**
-     * Launch MainActivity reliably from any background app on Android 10–16+ (including Samsung OneUI / MIUI).
-     * Uses PendingIntent + MODE_BACKGROUND_ACTIVITY_START_ALLOWED on Android 14+ with direct startActivity fallback.
-     */
-    private fun openUltron() {
-        UltronBridge.postAutoListen()
-        val launch = Intent(this, MainActivity::class.java).apply {
-            action = Intent.ACTION_MAIN
-            addCategory(Intent.CATEGORY_LAUNCHER)
-            addFlags(
-                Intent.FLAG_ACTIVITY_NEW_TASK or
-                    Intent.FLAG_ACTIVITY_SINGLE_TOP or
-                    Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
-                    Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED,
-            )
-            putExtra(UltronBridge.EXTRA_AUTO_LISTEN, true)
-        }
+    private fun buildLaunchIntent(): Intent = Intent(this, MainActivity::class.java).apply {
+        addFlags(
+            Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
+                Intent.FLAG_ACTIVITY_CLEAR_TOP,
+        )
+        putExtra(UltronBridge.EXTRA_AUTO_LISTEN, true)
+    }
 
-        val launched = runCatching {
+    @Suppress("DEPRECATION")
+    private fun sendDualOptInPendingIntent(launch: Intent) {
+        runCatching {
+            val creatorBundle = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                ActivityOptions.makeBasic()
+                    .setPendingIntentCreatorBackgroundActivityStartMode(
+                        ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED,
+                    )
+                    .toBundle()
+            } else {
+                null
+            }
             val pi = PendingIntent.getActivity(
                 this,
                 7701,
                 launch,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                creatorBundle,
             )
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                val opts = ActivityOptions.makeBasic()
+                val senderOpts = ActivityOptions.makeBasic()
                     .setPendingIntentBackgroundActivityStartMode(
                         ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED,
                     )
                     .toBundle()
-                pi.send(this, 0, null, null, null, null, opts)
+                pi.send(this, 0, null, null, null, null, senderOpts)
             } else {
                 pi.send()
             }
-            true
-        }.getOrDefault(false)
-
-        if (!launched) {
-            runCatching { startActivity(launch) }
         }
+    }
+
+    private fun openUltron() {
+        UltronBridge.postAutoListen()
+        val launch = buildLaunchIntent()
+
+        // 1) Bring existing task directly to foreground when already in recents.
+        runCatching {
+            val am = getSystemService(ACTIVITY_SERVICE) as ActivityManager
+            am.appTasks.firstOrNull()?.moveToFront()
+        }
+
+        // 2) Direct startActivity(): uses Android's official visible TYPE_APPLICATION_OVERLAY BAL exemption.
+        runCatching { startActivity(launch) }
+
+        // 3) If still not foregrounded after 320ms, fire dual-opt-in PendingIntent (Creator + Sender BAL).
+        mainHandler.postDelayed({
+            if (!UltronBridge.appForeground) {
+                sendDualOptInPendingIntent(launch)
+            }
+        }, 320L)
+
+        // 4) If an aggressive OEM battery killer still blocked launch, let the user know clearly.
+        mainHandler.postDelayed({
+            if (!UltronBridge.appForeground) {
+                runCatching {
+                    val fallback = packageManager.getLaunchIntentForPackage(packageName)?.apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+                        putExtra(UltronBridge.EXTRA_AUTO_LISTEN, true)
+                    }
+                    if (fallback != null) startActivity(fallback)
+                }
+            }
+        }, 620L)
+
+        mainHandler.postDelayed({
+            if (!UltronBridge.appForeground) {
+                Toast.makeText(
+                    applicationContext,
+                    "Allow Ultron Mobile → Battery: Unrestricted to open over other apps",
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+        }, 1050L)
     }
 
     private fun showOrb() {
         val manager = getSystemService(WINDOW_SERVICE) as WindowManager
         wm = manager
-        val size = dp(58)
+        val size = dp(60)
         // Generous touch slop so thumb jitter on high-DPI displays never cancels a tap.
-        val touchSlop = maxOf(ViewConfiguration.get(this).scaledTouchSlop, dp(16)).toFloat()
+        val touchSlop = maxOf(ViewConfiguration.get(this).scaledTouchSlop, dp(18)).toFloat()
 
         val container = FrameLayout(this).apply {
             background = buildBackground()
-            elevation = dp(10).toFloat()
+            elevation = dp(12).toFloat()
             contentDescription = "Ask Ultron"
             isClickable = true
             isFocusable = false
@@ -172,7 +220,7 @@ class FloatingOrbService : Service() {
                     startY = lp.y
                     moved = false
                     longPressed = false
-                    v.animate().scaleX(0.9f).scaleY(0.9f).setDuration(90).start()
+                    v.animate().scaleX(0.88f).scaleY(0.88f).setDuration(85).start()
                     mainHandler.removeCallbacks(longPressJob)
                     mainHandler.postDelayed(longPressJob, 700L)
                     true

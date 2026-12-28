@@ -26,6 +26,22 @@ it('takes the newest Android version, whatever the order', () => {
   expect(pick(list, phone)).toMatchObject({ version: '1.0.10', mb: 38 });
 });
 
+it('picks Ultron-Mobile vX.Y.Z-mobile releases with inline raw APK link and SHA-256', () => {
+  const sha = 'b'.repeat(64);
+  const rel: Release = {
+    tag_name: 'v1.4.0-mobile',
+    body: `Direct APK (42 MB):\n- https://github.com/rameshkalaidevan6909/Ultron-Mobile/raw/main/releases/Ultron-Mobile-v1.4.0-arm64.apk\n- SHA-256: \`${sha}\`\n### What's New in v1.4.0\n1. **Auto-Pilot** — Hands-free control.`,
+    assets: [],
+  };
+  const picked = pick([rel], phone);
+  expect(picked).toMatchObject({
+    version: '1.4.0',
+    sha256: sha,
+    mb: 42,
+    news: ['Auto-Pilot'],
+  });
+});
+
 it('offers nothing older, unfinished, for another chip or without a fingerprint', () => {
   expect(pick([release('android-v1.0.4-test', 'U-arm64.apk')], phone)).toBeNull();
   expect(pick([{ ...release('android-v1.0.5', 'U-arm64.apk'), draft: true }], phone)).toBeNull();

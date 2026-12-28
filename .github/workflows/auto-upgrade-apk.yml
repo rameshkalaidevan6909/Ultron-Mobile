@@ -1,0 +1,102 @@
+name: Auto-Upgrade Ultron Mobile APK & Upstream Feature Gatherer
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'frontend/**'
+      - 'android/**'
+  schedule:
+    # Weekly automated check for latest upstream OpenUltron features (Sundays 04:00 UTC)
+    - cron: '0 4 * * 0'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+
+jobs:
+  gather-upstream-features:
+    name: Gather Latest Upstream OpenUltron Features
+    runs-on: ubuntu-latest
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 20
+
+      - name: Check upstream codeWithNitish01/OpenUltron for new commits & releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          LATEST=$(gh api repos/codeWithNitish01/OpenUltron/commits?per_page=10 --jq '.[] | "- [\(.sha[0:7])] \(.commit.message | split("\n")[0]) (\(.commit.author.date[0:10]))"')
+          echo "### Latest Upstream OpenUltron Features" >> "$GITHUB_STEP_SUMMARY"
+          echo "$LATEST" >> "$GITHUB_STEP_SUMMARY"
+          LAST_TAG=$(gh api repos/codeWithNitish01/OpenUltron/releases/latest --jq '.tag_name // "none"' 2>/dev/null || echo "none")
+          TITLE="[Auto-Gather] Upstream OpenUltron feature digest ($LAST_TAG)"
+          EXISTING=$(gh issue list --state open --search "$TITLE" --json number --jq 'length')
+          if [ "$EXISTING" -eq 0 ]; then
+            gh issue create --title "$TITLE" --body "Automatically gathered latest upstream commits from \`codeWithNitish01/OpenUltron\`:\n\n$LATEST\n\nMerge desired upgrades into \`main\` and GitHub Actions will auto-build and publish a new OTA APK for Ultron Mobile."
+          fi
+
+  build-and-publish-ota:
+    name: Test, Build & Auto-Publish OTA APK
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Install frontend dependencies & run tests
+        working-directory: frontend
+        run: |
+          npm ci --engine-strict=false || npm install --engine-strict=false
+          npm test
+          npm run build:tauri
+
+      - name: Build Android arm64 APK
+        working-directory: android
+        env:
+          ANDROID_HOME: ${{ env.ANDROID_HOME }}
+          NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
+        run: |
+          ../frontend/node_modules/.bin/tauri android build --apk --target aarch64 --ci
+
+      - name: Sign & Publish GitHub Release (when ULTRON_KEYSTORE_B64 secret is set)
+        if: ${{ secrets.ULTRON_KEYSTORE_B64 != '' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION=$(jq -r '.version' android/src-tauri/tauri.conf.json)
+          TAG="v${VERSION}-mobile"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists; skipping auto-publish."
+            exit 0
+          fi
+          echo "${{ secrets.ULTRON_KEYSTORE_B64 }}" | base64 -d > ultron-mobile.keystore
+          BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+          UNSIGNED="android/src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk"
+          OUT="Ultron-Mobile-v${VERSION}-arm64.apk"
+          "$BUILD_TOOLS/zipalign" -p 4 "$UNSIGNED" aligned.apk
+          "$BUILD_TOOLS/apksigner" sign \
+            --ks ultron-mobile.keystore \
+            --ks-key-alias "${{ secrets.ULTRON_KEY_ALIAS || 'ultron-mobile' }}" \
+            --ks-pass "pass:${{ secrets.ULTRON_KS_PASS }}" \
+            --key-pass "pass:${{ secrets.ULTRON_KEY_PASS }}" \
+            --out "$OUT" aligned.apk
+          SHA=$(sha256sum "$OUT" | awk '{print $1}')
+          gh release create "$TAG" "$OUT" \
+            --title "Ultron Mobile v${VERSION} (Auto-Upgraded Build)" \
+            --notes "Automated CI build for Ultron Mobile v${VERSION}. SHA-256: \`${SHA}\`"

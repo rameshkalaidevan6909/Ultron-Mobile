@@ -11,7 +11,7 @@ import '@fontsource-variable/jetbrains-mono';
 import '@fontsource-variable/playfair-display';
 import '@fontsource-variable/noto-sans-tamil';
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode, type TouchEvent } from 'react';
-import { ArrowUp, BatteryCharging, Brain, Camera, Check, Copy, Crosshair, Disc3, Fingerprint, Flashlight, GraduationCap, Lock, MessageSquareText, Mic, Newspaper, Orbit, Palette, PersonStanding, Play, Plus, Settings2, Sparkles, Square, Sun, Timer, Trash2, VolumeX, X } from 'lucide-react';
+import { ArrowUp, BatteryCharging, Brain, Camera, Check, Copy, Crosshair, Disc3, Fingerprint, Flashlight, GraduationCap, Lock, MessageSquareText, Mic, Newspaper, Orbit, Palette, PersonStanding, Play, Plus, Settings2, Sparkles, Square, Sun, Timer, Trash2, VolumeX, X, Zap } from 'lucide-react';
 import { openKeyPage } from '../lib/brain';
 import { detectSwipe, SWIPE_LABELS, type TouchPoint } from '../lib/gestures';
 import { resolveAmbientBg, resolveOrbStyle, type AmbientBg, type OrbStyle } from '../lib/hudCores';
@@ -23,18 +23,19 @@ import { playSfx } from '../lib/sfx';
 import { addMemory, clearMemories, listMemories, removeMemory } from '../lib/skills';
 import { lessons, unlearn, type Lesson } from '../lib/teach';
 import { PERF_PROFILES, type PerfMode } from '../lib/themes';
+import { AutoPilotDeck, type MissionLog } from './AutoPilotDeck';
 import { HoloMediaDeck, HoloMiniPlayer, useUltronMedia } from './MediaDeck';
 import { RichAnswerCard } from './RichAnswerCard';
 import { VoiceRing } from './VoiceRing';
 
 /**
  * The phone's face: one living core, one line of large text, one glass dock in thumb
- * reach. Everything else (chat, media deck, memory vault, activity, the PC's vitals) waits in a bottom sheet.
+ * reach. Everything else (chat, auto-pilot, media deck, memory vault, activity, the PC's vitals) waits in a bottom sheet.
  * Only the layout lives here: UltronPage keeps the brain, voice and state for PC and phone.
  */
 type Phase = 'idle' | 'listening' | 'thinking' | 'speaking';
 type Line = { role: 'user' | 'ultron' | 'system'; text: string };
-export type Sheet = 'chat' | 'media' | 'memory' | 'activity' | 'pc';
+export type Sheet = 'chat' | 'autopilot' | 'media' | 'memory' | 'activity' | 'pc';
 export type SharedPayload = { text?: string; image?: string };
 
 const IDEAS = ['Plan my day', 'What’s the weather today?', 'Explain something new to me'];
@@ -206,6 +207,13 @@ export function PhoneHud(p: {
   perf?: PerfMode;
   replyMs?: number | null;
   onSpeakReply?: (text: string) => void;
+  autoPilot?: boolean;
+  onToggleAutoPilot?: (on: boolean) => void;
+  runningMission?: string | null;
+  missionLog?: MissionLog[];
+  onLaunchMission?: (task: string) => void;
+  onCheckUpgrade?: () => void;
+  onAiGatherFeatures?: (focus?: string) => void;
 }) {
   const { phase, log } = p;
   const chatRef = useRef<HTMLDivElement>(null);
@@ -361,7 +369,7 @@ export function PhoneHud(p: {
       ? mediaSnap.tracks[mediaSnap.index]?.title
       : AMBIENT_CHANNELS.find((c) => c.id === mediaSnap.ambientId)?.title
     : '';
-  const islandExpanded = !!islandToast || phase !== 'idle' || p.pilot || p.vision || !!playingTitle;
+  const islandExpanded = !!islandToast || phase !== 'idle' || p.pilot || !!p.autoPilot || !!p.runningMission || p.vision || !!playingTitle;
   const prof = PERF_PROFILES[p.perf ?? 'balanced'];
   const perfTag = prof.activeMs <= 17 ? '60 FPS' : `${Math.round(1000 / prof.activeMs)} FPS`;
 
@@ -375,7 +383,7 @@ export function PhoneHud(p: {
       {tacticalOn && !p.vision && (
         <div className="ph-tac" aria-hidden>
           <span className="ph-brk ph-brk-tl"><i>{p.linked ? 'PC·SYNC' : online ? 'SYS·ON' : 'OFFLINE'}</i><b>{clockText}</b></span>
-          <span className="ph-brk ph-brk-tr"><b>{batteryPct !== null ? `PWR ${batteryPct}%` : 'PWR OK'}</b><i>{activePersona.short.toUpperCase()}</i></span>
+          <span className="ph-brk ph-brk-tr"><b>{batteryPct !== null ? `PWR ${batteryPct}%` : 'PWR OK'}</b><i>{p.autoPilot ? 'AUTOPILOT' : activePersona.short.toUpperCase()}</i></span>
           <span className="ph-brk ph-brk-bl"><i>{activeCore} · {perfTag}</i></span>
           <span className="ph-brk ph-brk-br"><i>{p.replyMs ? `LAT ${(p.replyMs / 1000).toFixed(1)}s` : gesturesOn ? 'SWIPE HUD' : 'HUD ACTIVE'}</i></span>
         </div>
@@ -389,6 +397,7 @@ export function PhoneHud(p: {
             haptic(10);
             playSfx('tap', sfxOn);
             if (phase !== 'idle') p.onCore();
+            else if (p.runningMission || p.autoPilot) p.onSheet('autopilot');
             else if (playingTitle) p.onSheet('media');
             else p.onCyclePersona?.();
           }}
@@ -396,6 +405,11 @@ export function PhoneHud(p: {
         >
           {islandToast ? (
             <span className="ph-isl-txt">{islandToast}</span>
+          ) : p.runningMission ? (
+            <>
+              <span className="ph-isl-spin" aria-hidden />
+              <span className="ph-isl-txt">⚡ {p.runningMission.slice(0, 20)}</span>
+            </>
           ) : phase === 'listening' ? (
             <>
               <span className="ph-isl-bars" aria-hidden><i /><i /><i /><i /></span>
@@ -414,10 +428,10 @@ export function PhoneHud(p: {
               <span className="ph-isl-txt">Speaking</span>
               <span className="ph-isl-stop"><Square size={10} fill="currentColor" /></span>
             </>
-          ) : p.pilot ? (
+          ) : p.pilot || p.autoPilot ? (
             <>
               <span className="ph-isl-dot on" />
-              <span className="ph-isl-txt">Pilot Active</span>
+              <span className="ph-isl-txt">⚡ AutoPilot Active</span>
             </>
           ) : p.vision ? (
             <>
@@ -525,6 +539,7 @@ export function PhoneHud(p: {
 
       {!p.vision && (
         <div className="ph-ideas ph-quick" aria-label="Mobile quick actions">
+          <button className={p.autoPilot || p.pilot ? 'on' : ''} onClick={() => (haptic(10), playSfx('tap', sfxOn), p.onSheet('autopilot'))}><Zap size={15} aria-hidden /> {p.autoPilot ? 'AutoPilot ON' : 'AutoPilot'}</button>
           <button className={mediaSnap.playing ? 'on' : ''} onClick={() => (haptic(10), playSfx('tap', sfxOn), p.onSheet('media'))}><Disc3 size={15} aria-hidden /> Media</button>
           {p.onMorningBrief && (
             <button onClick={() => (haptic(12), playSfx('wake', sfxOn), p.onMorningBrief?.())}><Sun size={15} aria-hidden /> Brief</button>
@@ -541,7 +556,6 @@ export function PhoneHud(p: {
           {!talked && (
             <>
               <button onClick={() => (haptic(10), p.onVision())}><Camera size={15} aria-hidden /> Camera AI</button>
-              <button onClick={() => (haptic(10), p.onPilot())}><Crosshair size={15} aria-hidden /> Pilot</button>
               <button onClick={() => (haptic(10), p.onDraft(TEACH), document.getElementById('ph-input')?.focus())}><GraduationCap size={15} aria-hidden /> Teach</button>
               {IDEAS.map((i) => <button key={i} onClick={() => (haptic(10), p.onAsk(i))}>{i}</button>)}
             </>
@@ -553,11 +567,11 @@ export function PhoneHud(p: {
         <button type="button" className={`ph-ico ${p.vision ? 'on' : ''}`} onClick={() => (haptic(10), playSfx('tap', sfxOn), p.onVision())} aria-pressed={p.vision} aria-label={p.vision ? 'Close the camera' : 'Open the camera'}>
           <Camera size={22} />
         </button>
-        <button type="button" className={`ph-ico ${p.pilot ? 'on' : ''}`} onClick={() => (haptic(10), playSfx('tap', sfxOn), p.onPilot())} aria-pressed={p.pilot} aria-label={p.pilot ? 'Switch Pilot off' : 'Switch Pilot on'}>
+        <button type="button" className={`ph-ico ${p.pilot || p.autoPilot ? 'on' : ''}`} onClick={() => (haptic(10), playSfx('tap', sfxOn), p.onSheet('autopilot'))} aria-pressed={p.pilot || !!p.autoPilot} aria-label="Open Auto-Pilot Deck">
           <Crosshair size={22} />
         </button>
         <label className="sr-only" htmlFor="ph-input">Message Ultron</label>
-        <input id="ph-input" value={p.draft} onChange={(e) => p.onDraft(e.target.value)} placeholder={p.pilot ? 'What should I do?' : p.vision ? 'Ask about this' : `Ask ${activePersona.short} (EN / தமிழ்)`} autoComplete="off" enterKeyHint="send" />
+        <input id="ph-input" value={p.draft} onChange={(e) => p.onDraft(e.target.value)} placeholder={p.pilot || p.autoPilot ? 'Auto-Pilot mission or ask…' : p.vision ? 'Ask about this' : `Ask ${activePersona.short} (EN / தமிழ்)`} autoComplete="off" enterKeyHint="send" />
         {typed ? (
           <button type="submit" className="ph-go" aria-label="Send"><ArrowUp size={24} /></button>
         ) : (
@@ -569,12 +583,12 @@ export function PhoneHud(p: {
 
       {p.sheet && (
         <div className="ph-scrim" onClick={() => p.onSheet(null)}>
-          <section className="ph-sheet" role="dialog" aria-label="Chat, media, memory and activity" onClick={(e) => e.stopPropagation()}>
+          <section className="ph-sheet" role="dialog" aria-label="Chat, auto-pilot, media, memory and activity" onClick={(e) => e.stopPropagation()}>
             <header>
               <div className="ph-tabs" role="tablist">
-                {(['chat', 'media', 'memory', 'activity', 'pc'] as const).map((t) => (
+                {(['chat', 'autopilot', 'media', 'memory', 'activity', 'pc'] as const).map((t) => (
                   <button key={t} role="tab" aria-selected={p.sheet === t} onClick={() => p.onSheet(t)}>
-                    {{ chat: 'Chat', media: 'Media', memory: 'Memory', activity: 'Activity', pc: 'PC' }[t]}
+                    {{ chat: 'Chat', autopilot: 'Pilot', media: 'Media', memory: 'Memory', activity: 'Activity', pc: 'PC' }[t]}
                   </button>
                 ))}
               </div>
@@ -600,6 +614,33 @@ export function PhoneHud(p: {
                 ) : (
                   <p className="ph-empty">Your chats with Ultron show up here.</p>
                 ))}
+              {p.sheet === 'autopilot' && (
+                <AutoPilotDeck
+                  autoPilot={!!p.autoPilot}
+                  onToggleAutoPilot={(on) => p.onToggleAutoPilot?.(on)}
+                  runningMission={p.runningMission ?? null}
+                  history={p.missionLog ?? []}
+                  onLaunchMission={(task) => {
+                    p.onSheet(null);
+                    p.onLaunchMission?.(task);
+                  }}
+                  onTeachMacro={() => {
+                    p.onSheet(null);
+                    p.onDraft(TEACH);
+                    setTimeout(() => document.getElementById('ph-input')?.focus(), 80);
+                  }}
+                  upgradeAvailable={p.update}
+                  onCheckUpgrade={() => {
+                    p.onSheet(null);
+                    p.onCheckUpgrade?.();
+                  }}
+                  onAiGatherFeatures={(focus) => {
+                    p.onSheet(null);
+                    p.onAiGatherFeatures?.(focus);
+                  }}
+                  sfx={sfxOn}
+                />
+              )}
               {p.sheet === 'media' && <HoloMediaDeck sfx={sfxOn} />}
               {p.sheet === 'memory' && <MemoryVault />}
               {p.sheet === 'activity' && p.activity}

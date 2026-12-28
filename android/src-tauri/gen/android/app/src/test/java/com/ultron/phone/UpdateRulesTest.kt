@@ -10,6 +10,8 @@ class UpdateRulesTest {
 
     @Test fun onlyThisProjectsReleases() {
         assertTrue(UpdateRules.allowed("$base/android-v1.0.4-test/Ultron-1.0.4-test-arm64.apk", sha))
+        assertTrue(UpdateRules.allowed("https://github.com/rameshkalaidevan6909/Ultron-Mobile/raw/main/releases/Ultron-Mobile-v1.4.0-arm64.apk", sha))
+        assertTrue(UpdateRules.allowed("https://github.com/rameshkalaidevan6909/Ultron-Mobile/releases/download/v1.4.0-mobile/Ultron-Mobile-v1.4.0-arm64.apk", sha))
         for (url in listOf(
             "http://github.com/codeWithNitish01/OpenUltron/releases/download/android-v1.0.4-test/a.apk",
             "https://github.com.evil.com/codeWithNitish01/OpenUltron/releases/download/android-v1/a.apk",

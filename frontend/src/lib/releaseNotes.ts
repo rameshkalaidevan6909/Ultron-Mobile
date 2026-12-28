@@ -6,6 +6,14 @@ export type Notes = { version: string; items: [title: string, text: string][] };
 
 export const NOTES: Notes[] = [
   {
+    version: '1.4.0',
+    items: [
+      ['Autonomous Auto-Pilot Command Center', 'New Pilot tab with Auto-Pilot auto-routing for multi-step phone commands (YouTube, WhatsApp, Chrome, Amazon, Swiggy), 6 one-tap missions, taught offline macros, and instant Emergency STOP.'],
+      ['Self-Upgrade OTA and Feature Gatherer', 'Ultron Mobile now checks your Ultron-Mobile GitHub releases for 1-tap in-app OTA APK upgrades, gathers latest upstream OpenUltron commits live, and drafts AI code upgrade specs with 1-tap GitHub queueing.'],
+      ['Floating Mini-Orb Android 15 and 16 Fix', 'Fixed Floating Mini-Orb tap-to-open across Android 14, 15, and 16 using multi-stage bring-to-front, direct visible-overlay launch, and dual-opt-in PendingIntent BAL handling.'],
+    ],
+  },
+  {
     version: '1.3.1',
     items: [
       ['Floating Mini-Orb Tap Fix', 'Fixed tapping the Floating Mini-Orb not opening Ultron on Android 14+ devices using PendingIntent background launch, smoother touch-slop detection, and tactile press bounce feedback.'],
