@@ -6,6 +6,12 @@ export type Notes = { version: string; items: [title: string, text: string][] };
 
 export const NOTES: Notes[] = [
   {
+    version: '1.0.9',
+    items: [
+      ['Redesigned Ultron app icon', 'Brand-new futuristic titanium and crimson neural-core launcher icon with full Android Adaptive Icon support across all shapes.'],
+    ],
+  },
+  {
     version: '1.0.8',
     items: [
       ['16 full HUD themes', 'Pick from Ultron Red, Iron Arc, Neon Cyber, Jarvis Gold, Matrix Emerald, Quantum Violet, Cyber Magenta, Solar Flare, Arctic Ice, Toxic Venom, Royal Sapphire, Rose Gold, Aurora Teal, Obsidian Mono, AMOLED Pitch and more. Tap the palette icon at the top to switch anytime.'],
