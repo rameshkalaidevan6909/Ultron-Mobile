@@ -37,6 +37,7 @@ import { ErrorReportPanel } from '../components/ErrorReportPanel';
 import type { ErrorReportInput } from '../lib/errorReport';
 import { ACCENTS, PERF_PROFILES, resolveAccent, resolveFont, themeVars, type Accent, type FontId, type PerfMode } from '../lib/themes';
 import { drawArcReactor, drawLiquidMercury, drawMatrixSwarm, resolveAmbientBg, resolveOrbStyle, type AmbientBg, type OrbStyle } from '../lib/hudCores';
+import { AMBIENT_CHANNELS, parseMediaPlayerIntent, ultronMedia } from '../lib/mediaPlayer';
 import { PERSONA_KEYS, personaPrompt, resolvePersona, type PersonaId } from '../lib/personas';
 import { authenticateBiometric, consumePendingIntent, listenProEvents } from '../lib/pro';
 import { playSfx } from '../lib/sfx';
@@ -1082,6 +1083,26 @@ export function UltronPage() {
         abortRef.current = null;
         return go('idle');
       }
+      const mediaIntent = onPhone() && !sharedImage ? parseMediaPlayerIntent(text) : null;
+      if (mediaIntent) {
+        let replyText = '';
+        if (mediaIntent.type === 'open') {
+          setSheet('media');
+          replyText = 'Opening Ultron Holo Media Player.';
+        } else if (mediaIntent.type === 'ambient') {
+          ultronMedia.playAmbient(mediaIntent.channel);
+          const ch = AMBIENT_CHANNELS.find((c) => c.id === mediaIntent.channel);
+          replyText = `Playing ${ch?.title ?? 'Cyber Synth'}.`;
+        }
+        if (replyText) {
+          say({ role: 'ultron', text: replyText });
+          go('speaking');
+          await playBrowser(replyText, runId);
+          if (runId !== runIdRef.current) return;
+          abortRef.current = null;
+          return resume();
+        }
+      }
       // A task you taught comes first: its name may read like a command ("open YouTube and…").
       const known = onPhone() && !sharedImage ? await lessons() : [];
       const task = onPhone() && !sharedImage ? parseTask(text, known.map((l) => l.name)) : null;
@@ -1097,11 +1118,28 @@ export function UltronPage() {
       if (newLook) setLook(newLook);
       const routine = onPhone() && !sharedImage && !task && !newLook ? await routineCommand(text, () => runId === runIdRef.current) : null;
       const command = onPhone() && !sharedImage && !task && !newLook && !routine ? parseCommand(text, isSynced()) : null;
+      let mediaLocalReply: string | null = null;
+      if (command && ultronMedia.snapshot().mode !== 'idle') {
+        if (command.action === 'pause' && ultronMedia.snapshot().playing) {
+          ultronMedia.togglePlayPause();
+          mediaLocalReply = 'Paused Ultron Media Player.';
+        } else if (command.action === 'play' && !ultronMedia.snapshot().playing) {
+          ultronMedia.togglePlayPause();
+          mediaLocalReply = 'Resumed Ultron Media Player.';
+        } else if (command.action === 'next') {
+          ultronMedia.next();
+          mediaLocalReply = 'Playing next track.';
+        } else if (command.action === 'previous') {
+          ultronMedia.prev();
+          mediaLocalReply = 'Playing previous track.';
+        }
+      }
       const did =
         (task && (await runTask(task, known, abort.signal))) ||
         (newLook && LOOK_SAID[newLook]) ||
         routine ||
         (onPhone() && !sharedImage && !isSynced() && memoryCommand(text)) ||
+        mediaLocalReply ||
         (command && (await runCommand(command)));
       if (runId !== runIdRef.current) return;
       if (did) {

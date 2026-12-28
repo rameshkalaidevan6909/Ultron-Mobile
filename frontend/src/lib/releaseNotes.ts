@@ -6,6 +6,15 @@ export type Notes = { version: string; items: [title: string, text: string][] };
 
 export const NOTES: Notes[] = [
   {
+    version: '1.3.0',
+    items: [
+      ['Futuristic Holographic Media Player', 'Rotating neon Holo-Disc with a real-time 40-band radial FFT audio spectrum visualizer synced to every theme color.'],
+      ['Phone Music Queue and 3-Band Equalizer', 'Play MP3, M4A, WAV, FLAC, or stream URLs directly on your phone with plasma seek bar, speed control, shuffle, repeat, and 5 Web Audio EQ presets (Flat, Bass+, Cyber 3D, Vocal, Night).'],
+      ['Offline Cyber Synth Soundscapes', '4 zero-buffer procedural futuristic audio channels (Neon Synthwave, Deep Space Focus, Midnight Rain Lo-Fi, Stark Lab Reactor) that work 100 percent offline.'],
+      ['Universal Android System Media Sync', 'Control Spotify, YouTube Music, YouTube, and phone volume from inside Ultron, with optional Notification Access for live track titles and album covers plus a floating Mini-Player bar.'],
+    ],
+  },
+  {
     version: '1.2.0',
     items: [
       ['Live Circular Voice Waveform Ring', 'Neon radial equalizer bars dance around the orb in real time as you speak or listen, synced to every theme color.'],

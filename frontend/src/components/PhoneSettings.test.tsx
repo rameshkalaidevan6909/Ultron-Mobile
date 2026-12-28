@@ -14,7 +14,7 @@ const settings: Props['settings'] = {
   ears: 'browser', lang: 'en-IN', engine: 'ultron', browserVoice: '', kokoroVoice: 'bf_emma', rate: 1, model: 'ultron-free',
   replyStyle: 'short', callMe: 'sir', creator: '', autoListen: false, wakeWord: true, sensitivity: 3, pauseMs: 1600, bargeIn: true, look: 'orb', orb: 'neural',
 };
-const quiet: Props['updates'] = { mine: '1.2.0', update: null, step: 'none', percent: 0, error: '', open: false, close: vi.fn(), go: vi.fn(), show: vi.fn(), check: vi.fn() };
+const quiet: Props['updates'] = { mine: '1.3.0', update: null, step: 'none', percent: 0, error: '', open: false, close: vi.fn(), go: vi.fn(), show: vi.fn(), check: vi.fn() };
 const html = (page: SettingsPage, more: Partial<Props> = {}) =>
   renderToStaticMarkup(
     <PhoneSettings page={page} onPage={vi.fn()} settings={settings} update={vi.fn()} onReset={vi.fn()} onLook={vi.fn()}
@@ -33,12 +33,12 @@ it('lists every topic with its value now, About and help last', () => {
   const menu = html('menu');
   const names = [...menu.matchAll(/<b>(.*?)<\/b>/g)].map((m) => m[1]);
   expect(names).toEqual(['AI and keys', 'Your PC', 'Voice and language', 'Conversation', 'Look and theme', 'Pro mobile &amp; security', 'Support Ultron', 'About and help']);
-  for (const now of ['Add a free key', 'Female, English (India)', 'Ultron, Short replies, calls you sir', 'Neural orb, Ultron Red', 'Floating orb, Assistant, App lock', 'Version 1.2.0']) expect(menu).toContain(now);
+  for (const now of ['Add a free key', 'Female, English (India)', 'Ultron, Short replies, calls you sir', 'Neural orb, Ultron Red', 'Floating orb, Assistant, App lock', 'Version 1.3.0']) expect(menu).toContain(now);
 });
 
 it('marks About and help when a new version is out', () => {
-  const update = { version: '1.2.0', url: '', sha256: '', mb: 41, news: [] } as unknown as Props['updates']['update'];
-  expect(html('menu', { updates: { ...quiet, update } })).toContain('Version 1.2.0 is ready for you');
+  const update = { version: '1.3.0', url: '', sha256: '', mb: 41, news: [] } as unknown as Props['updates']['update'];
+  expect(html('menu', { updates: { ...quiet, update } })).toContain('Version 1.3.0 is ready for you');
 });
 
 it('keeps every setting reachable', () => {

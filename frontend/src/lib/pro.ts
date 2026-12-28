@@ -40,6 +40,43 @@ export const openAssistantSettings = (): Promise<boolean> =>
     ? invoke<{ opened?: boolean }>('plugin:ultronpro|openassistantsettings').then((r) => !!r.opened, () => false)
     : Promise.resolve(false);
 
+export type SystemMediaState = {
+  hasSessionAccess: boolean;
+  hasSession: boolean;
+  playing: boolean;
+  volume: number;
+  title?: string;
+  artist?: string;
+  album?: string;
+  sourceApp?: string;
+  durationMs?: number;
+  positionMs?: number;
+  art?: string;
+};
+
+export const getSystemMediaState = (): Promise<SystemMediaState> =>
+  onPhone()
+    ? invoke<SystemMediaState>('plugin:ultronpro|mediastate').catch(() => ({
+        hasSessionAccess: false,
+        hasSession: false,
+        playing: false,
+        volume: 60,
+      }))
+    : Promise.resolve({ hasSessionAccess: false, hasSession: false, playing: false, volume: 60 });
+
+export const controlSystemMedia = (
+  op: 'playpause' | 'play' | 'pause' | 'next' | 'previous' | 'volume',
+  value?: number,
+): Promise<boolean> =>
+  onPhone()
+    ? invoke<{ ok?: boolean }>('plugin:ultronpro|mediacontrol', { op, value: value ?? -1 }).then((r) => !!r.ok, () => false)
+    : Promise.resolve(false);
+
+export const openNotificationAccessSettings = (): Promise<boolean> =>
+  onPhone()
+    ? invoke<{ opened?: boolean }>('plugin:ultronpro|opennotifsettings').then((r) => !!r.opened, () => false)
+    : Promise.resolve(false);
+
 export async function listenProEvents(onReady: () => void): Promise<() => void> {
   if (!onPhone()) return () => undefined;
   try {

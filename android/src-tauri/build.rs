@@ -33,7 +33,7 @@ fn main() {
             .plugin("ultronpilot", plugin(&["state", "allow", "fly", "halt", "learn", "replay", "lessons", "unlearn"]))
             .plugin("ultroncommand", plugin(&["run", "lookup"]))
             .plugin("ultronupdate", plugin(&["state", "get", "install"]))
-            .plugin("ultronpro", plugin(&["overlay", "overlaystate", "auth", "biometricavailable", "consumepending", "openassistantsettings"])),
+            .plugin("ultronpro", plugin(&["overlay", "overlaystate", "auth", "biometricavailable", "consumepending", "openassistantsettings", "mediastate", "mediacontrol", "opennotifsettings"])),
     )
     .expect("tauri build");
 }

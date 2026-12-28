@@ -11,10 +11,11 @@ import '@fontsource-variable/jetbrains-mono';
 import '@fontsource-variable/playfair-display';
 import '@fontsource-variable/noto-sans-tamil';
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode, type TouchEvent } from 'react';
-import { ArrowUp, BatteryCharging, Brain, Camera, Check, Copy, Crosshair, Fingerprint, Flashlight, GraduationCap, Lock, MessageSquareText, Mic, Newspaper, Orbit, Palette, PersonStanding, Play, Plus, Settings2, Sparkles, Square, Sun, Timer, Trash2, VolumeX, X } from 'lucide-react';
+import { ArrowUp, BatteryCharging, Brain, Camera, Check, Copy, Crosshair, Disc3, Fingerprint, Flashlight, GraduationCap, Lock, MessageSquareText, Mic, Newspaper, Orbit, Palette, PersonStanding, Play, Plus, Settings2, Sparkles, Square, Sun, Timer, Trash2, VolumeX, X } from 'lucide-react';
 import { openKeyPage } from '../lib/brain';
 import { detectSwipe, SWIPE_LABELS, type TouchPoint } from '../lib/gestures';
 import { resolveAmbientBg, resolveOrbStyle, type AmbientBg, type OrbStyle } from '../lib/hudCores';
+import { AMBIENT_CHANNELS } from '../lib/mediaPlayer';
 import { PERSONAS, resolvePersona, type PersonaId } from '../lib/personas';
 import { allowPilot } from '../lib/pilot';
 import { isRichReply } from '../lib/richText';
@@ -22,17 +23,18 @@ import { playSfx } from '../lib/sfx';
 import { addMemory, clearMemories, listMemories, removeMemory } from '../lib/skills';
 import { lessons, unlearn, type Lesson } from '../lib/teach';
 import { PERF_PROFILES, type PerfMode } from '../lib/themes';
+import { HoloMediaDeck, HoloMiniPlayer, useUltronMedia } from './MediaDeck';
 import { RichAnswerCard } from './RichAnswerCard';
 import { VoiceRing } from './VoiceRing';
 
 /**
  * The phone's face: one living core, one line of large text, one glass dock in thumb
- * reach. Everything else (chat, memory vault, activity, the PC's vitals) waits in a bottom sheet.
+ * reach. Everything else (chat, media deck, memory vault, activity, the PC's vitals) waits in a bottom sheet.
  * Only the layout lives here: UltronPage keeps the brain, voice and state for PC and phone.
  */
 type Phase = 'idle' | 'listening' | 'thinking' | 'speaking';
 type Line = { role: 'user' | 'ultron' | 'system'; text: string };
-export type Sheet = 'chat' | 'memory' | 'activity' | 'pc';
+export type Sheet = 'chat' | 'media' | 'memory' | 'activity' | 'pc';
 export type SharedPayload = { text?: string; image?: string };
 
 const IDEAS = ['Plan my day', 'What’s the weather today?', 'Explain something new to me'];
@@ -353,7 +355,13 @@ export function PhoneHud(p: {
     '--text-scale': String(p.textScale ?? 1),
   } as CSSProperties;
 
-  const islandExpanded = !!islandToast || phase !== 'idle' || p.pilot || p.vision;
+  const mediaSnap = useUltronMedia();
+  const playingTitle = mediaSnap.playing
+    ? mediaSnap.mode === 'track' && mediaSnap.index >= 0
+      ? mediaSnap.tracks[mediaSnap.index]?.title
+      : AMBIENT_CHANNELS.find((c) => c.id === mediaSnap.ambientId)?.title
+    : '';
+  const islandExpanded = !!islandToast || phase !== 'idle' || p.pilot || p.vision || !!playingTitle;
   const prof = PERF_PROFILES[p.perf ?? 'balanced'];
   const perfTag = prof.activeMs <= 17 ? '60 FPS' : `${Math.round(1000 / prof.activeMs)} FPS`;
 
@@ -381,6 +389,7 @@ export function PhoneHud(p: {
             haptic(10);
             playSfx('tap', sfxOn);
             if (phase !== 'idle') p.onCore();
+            else if (playingTitle) p.onSheet('media');
             else p.onCyclePersona?.();
           }}
           aria-label="Live status pill"
@@ -415,6 +424,11 @@ export function PhoneHud(p: {
               <span className="ph-isl-dot on" />
               <span className="ph-isl-txt">Vision Live</span>
             </>
+          ) : playingTitle ? (
+            <>
+              <span className="ph-isl-bars warm" aria-hidden><i /><i /><i /><i /></span>
+              <span className="ph-isl-txt">♪ {playingTitle.slice(0, 22)}</span>
+            </>
           ) : (
             <>
               <span className={`ph-isl-dot ${p.linked ? 'on' : ''}`} />
@@ -434,6 +448,9 @@ export function PhoneHud(p: {
             <Palette size={21} />
           </button>
         )}
+        <button className="ph-ico" onClick={() => (haptic(8), playSfx('tap', sfxOn), p.onSheet('media'))} aria-label="Holo Media Player">
+          <Disc3 size={21} />
+        </button>
         <button className="ph-ico" onClick={() => (haptic(8), playSfx('tap', sfxOn), p.onLook())} aria-label={p.look === 'orb' ? 'Show the humanoid' : 'Show the orb'}>
           {p.look === 'orb' ? <PersonStanding size={22} /> : <Orbit size={22} />}
         </button>
@@ -504,8 +521,11 @@ export function PhoneHud(p: {
         </section>
       )}
 
+      {!p.vision && <HoloMiniPlayer onOpen={() => p.onSheet('media')} sfx={sfxOn} />}
+
       {!p.vision && (
         <div className="ph-ideas ph-quick" aria-label="Mobile quick actions">
+          <button className={mediaSnap.playing ? 'on' : ''} onClick={() => (haptic(10), playSfx('tap', sfxOn), p.onSheet('media'))}><Disc3 size={15} aria-hidden /> Media</button>
           {p.onMorningBrief && (
             <button onClick={() => (haptic(12), playSfx('wake', sfxOn), p.onMorningBrief?.())}><Sun size={15} aria-hidden /> Brief</button>
           )}
@@ -549,12 +569,12 @@ export function PhoneHud(p: {
 
       {p.sheet && (
         <div className="ph-scrim" onClick={() => p.onSheet(null)}>
-          <section className="ph-sheet" role="dialog" aria-label="Chat, memory and activity" onClick={(e) => e.stopPropagation()}>
+          <section className="ph-sheet" role="dialog" aria-label="Chat, media, memory and activity" onClick={(e) => e.stopPropagation()}>
             <header>
               <div className="ph-tabs" role="tablist">
-                {(['chat', 'memory', 'activity', 'pc'] as const).map((t) => (
+                {(['chat', 'media', 'memory', 'activity', 'pc'] as const).map((t) => (
                   <button key={t} role="tab" aria-selected={p.sheet === t} onClick={() => p.onSheet(t)}>
-                    {{ chat: 'Chat', memory: 'Memory', activity: 'Activity', pc: 'PC' }[t]}
+                    {{ chat: 'Chat', media: 'Media', memory: 'Memory', activity: 'Activity', pc: 'PC' }[t]}
                   </button>
                 ))}
               </div>
@@ -580,6 +600,7 @@ export function PhoneHud(p: {
                 ) : (
                   <p className="ph-empty">Your chats with Ultron show up here.</p>
                 ))}
+              {p.sheet === 'media' && <HoloMediaDeck sfx={sfxOn} />}
               {p.sheet === 'memory' && <MemoryVault />}
               {p.sheet === 'activity' && p.activity}
               {p.sheet === 'pc' && p.pc}
@@ -729,8 +750,9 @@ const CSS = `
 .ph-sheet{display:flex;flex-direction:column;width:100%;height:78dvh;contain:layout style;border-radius:32px 32px 0 0;background:var(--sheet,#170808);box-shadow:inset 0 1px 0 rgba(255,255,255,.14);animation:ph-rise .42s cubic-bezier(.2,.9,.25,1)}
 @keyframes ph-rise{from{transform:translateY(100%)}}
 .ph-sheet>header{display:flex;align-items:center;justify-content:space-between;padding:14px 12px 10px 16px}
-.ph-tabs{display:flex;padding:4px;border-radius:28px;background:rgba(255,255,255,.07)}
-.ph-tabs button{min-height:48px;padding:0 17px;border:0;border-radius:24px;background:none;color:var(--muted);font:500 15px var(--hud-font,"Geist Variable",sans-serif);transition:background .25s,color .25s}
+.ph-tabs{display:flex;flex:1;min-width:0;overflow-x:auto;scrollbar-width:none;padding:4px;border-radius:28px;background:rgba(255,255,255,.07)}
+.ph-tabs::-webkit-scrollbar{display:none}
+.ph-tabs button{flex:none;min-height:44px;padding:0 14px;border:0;border-radius:22px;background:none;color:var(--muted);font:500 14px var(--hud-font,"Geist Variable",sans-serif);transition:background .25s,color .25s}
 .ph-tabs button[aria-selected=true],.ph-tabs button[aria-pressed=true]{background:var(--text);color:var(--bg,#050102)}
 .ph-body{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:10px;padding:8px 18px max(env(safe-area-inset-bottom),24px)}
 .ph-msg{flex:none;margin:0;max-width:86%;font-size:16px;line-height:1.5;overflow-wrap:anywhere;content-visibility:auto;contain-intrinsic-size:auto 44px}
