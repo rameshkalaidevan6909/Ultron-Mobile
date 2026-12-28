@@ -1,7 +1,17 @@
 import { onBackButtonPress } from '@tauri-apps/api/app';
 import '@fontsource-variable/geist';
+import '@fontsource-variable/orbitron';
+import '@fontsource-variable/space-grotesk';
+import '@fontsource/rajdhani/400.css';
+import '@fontsource/rajdhani/500.css';
+import '@fontsource/rajdhani/600.css';
+import '@fontsource/rajdhani/700.css';
+import '@fontsource-variable/syne';
+import '@fontsource-variable/jetbrains-mono';
+import '@fontsource-variable/playfair-display';
+import '@fontsource-variable/noto-sans-tamil';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { ArrowUp, BatteryCharging, Camera, Check, Copy, Crosshair, Flashlight, GraduationCap, MessageSquareText, Mic, Newspaper, Orbit, PersonStanding, Play, Settings2, Square, Timer, Trash2, VolumeX, X } from 'lucide-react';
+import { ArrowUp, BatteryCharging, Camera, Check, Copy, Crosshair, Flashlight, GraduationCap, MessageSquareText, Mic, Newspaper, Orbit, Palette, PersonStanding, Play, Settings2, Square, Timer, Trash2, VolumeX, X } from 'lucide-react';
 import { openKeyPage } from '../lib/brain';
 import { allowPilot } from '../lib/pilot';
 import { lessons, unlearn, type Lesson } from '../lib/teach';
@@ -89,6 +99,7 @@ export function PhoneHud(p: {
   sheet: Sheet | null;
   onSheet: (s: Sheet | null) => void;
   onLook: () => void;
+  onThemes?: () => void;
   onVision: () => void;
   onSettings: () => void;
   onCore: () => void;
@@ -157,6 +168,11 @@ export function PhoneHud(p: {
           <b>ULTRON</b>
           <span className={p.linked ? 'on' : ''}>{p.linked ? 'Linked to your PC' : 'Mobile · Standalone'}</span>
         </div>
+        {p.onThemes && (
+          <button className="ph-ico" onClick={() => (haptic(8), p.onThemes?.())} aria-label="Themes">
+            <Palette size={21} />
+          </button>
+        )}
         <button className="ph-ico" onClick={() => (haptic(8), p.onLook())} aria-label={p.look === 'orb' ? 'Show the humanoid' : 'Show the orb'}>
           {p.look === 'orb' ? <PersonStanding size={22} /> : <Orbit size={22} />}
         </button>
@@ -292,13 +308,13 @@ export function PhoneHud(p: {
 }
 
 const CSS = `
-.jv-phone{--text:#fff3f0;--muted:#cdaea9;--glass:rgba(34,12,12,.62);--edge:rgba(255,255,255,.13);--warm:#ff9a5a;--spring:cubic-bezier(.2,.9,.25,1.15);
-  background:#050102;font-family:"Geist Variable",Roboto,system-ui,sans-serif;-webkit-tap-highlight-color:transparent}
-.jv-phone .jv-splash .jv-brand{font:300 30px/1 "Geist Variable",sans-serif;letter-spacing:.34em;margin-right:-.34em}
-.jv-phone .jv-splash .jv-sub{font-family:"Geist Variable",sans-serif}
+.jv-phone{--text:var(--text,#fff3f0);--muted:var(--muted,#cdaea9);--glass:var(--glass,rgba(34,12,12,.64));--edge:rgba(255,255,255,.13);--warm:var(--warm,#ff9a5a);--spring:cubic-bezier(.2,.9,.25,1.15);
+  background:var(--bg,#050102);font-family:var(--hud-font,"Geist Variable",Roboto,system-ui,sans-serif);-webkit-tap-highlight-color:transparent;transition:background .35s ease}
+.jv-phone .jv-splash .jv-brand{font:300 30px/1 var(--hud-font,"Geist Variable",sans-serif);letter-spacing:.34em;margin-right:-.34em}
+.jv-phone .jv-splash .jv-sub{font-family:var(--hud-font,"Geist Variable",sans-serif)}
 .jv-phone button:active{opacity:.65}
 .jv-phone .jv-grid{display:none}
-.ph{position:absolute;inset:0;z-index:1;display:flex;flex-direction:column;
+.ph{position:absolute;inset:0;z-index:1;display:flex;flex-direction:column;contain:layout style;
   padding:max(env(safe-area-inset-top),36px) 0 max(env(safe-area-inset-bottom),20px)}
 .ph>*{position:relative}
 .ph-aura{position:absolute!important;inset:0;z-index:-1;pointer-events:none;overflow:hidden;transition:opacity .8s;opacity:.55}
@@ -310,15 +326,17 @@ const CSS = `
 .jv-thinking .ph-aura::before,.jv-thinking .ph-aura::after{animation-duration:2.4s}
 @keyframes ph-drift{from{transform:translate3d(-7%,4%,0) scale(1)}to{transform:translate3d(9%,-7%,0) scale(1.12)}}
 .jv-look-humanoid .ph-aura{opacity:.35}
-.ph-top{display:flex;align-items:center;gap:8px;padding:8px 12px 8px 22px}
+.jv-saver .ph-aura{display:none}
+.jv-saver .ph-dock{backdrop-filter:none;background:var(--sheet,#170808)}
+.ph-top{display:flex;align-items:center;gap:4px;padding:8px 12px 8px 22px}
 .ph-id{flex:1;min-width:0}
 .ph-id b{display:block;font-weight:500;font-size:15px;letter-spacing:.26em}
 .ph-id span{display:flex;align-items:center;gap:7px;margin-top:3px;font-size:13px;color:var(--muted)}
 .ph-id span::before{content:"";width:7px;height:7px;border-radius:50%;border:1.5px solid var(--muted)}
 .ph-id span.on::before{border-color:#4be08a;background:#4be08a}
-.ph-ico{flex:none;display:grid;place-items:center;width:48px;height:48px;padding:0;border:0;border-radius:50%;background:none;color:var(--text);transition:background .2s,opacity .12s}
-.ph-ico.on{background:var(--text);color:#1a0505}
-.ph-dot{position:relative}.ph-dot::after{content:"";position:absolute;top:10px;right:10px;width:9px;height:9px;border-radius:50%;background:color-mix(in srgb,var(--acc) 60%,var(--warm));box-shadow:0 0 0 2px #050102}
+.ph-ico{flex:none;display:grid;place-items:center;width:44px;height:44px;padding:0;border:0;border-radius:50%;background:none;color:var(--text);transition:background .2s,opacity .12s}
+.ph-ico.on{background:var(--text);color:var(--bg,#050102)}
+.ph-dot{position:relative}.ph-dot::after{content:"";position:absolute;top:9px;right:9px;width:9px;height:9px;border-radius:50%;background:color-mix(in srgb,var(--acc) 60%,var(--warm));box-shadow:0 0 0 2px var(--bg,#050102)}
 .ph-core{align-self:center;flex:0 1 auto;display:block;width:min(100vw,50dvh);aspect-ratio:1;min-height:0;margin:auto 0 0;padding:0;border:0;background:none;border-radius:50%}
 .ph-core .jv-canvas{position:absolute;inset:0;width:100%;height:100%}
 /* no taps: as it turns, the ring's square corners reach over the top buttons */
@@ -327,7 +345,7 @@ const CSS = `
 .jv-thinking .ph-core svg{opacity:.8}
 .jv-thinking .ph-core svg .arc{opacity:1;animation:jv-rot 1.3s linear infinite}
 .jv-look-humanoid .ph-core{opacity:0;flex:1 1 auto;height:0}
-.jv-look-humanoid .ph::after{content:"";position:absolute;inset:auto 0 0;height:52%;z-index:-1;background:linear-gradient(transparent,rgba(5,1,2,.92) 62%);pointer-events:none}
+.jv-look-humanoid .ph::after{content:"";position:absolute;inset:auto 0 0;height:52%;z-index:-1;background:linear-gradient(transparent,color-mix(in srgb,var(--bg,#050102) 92%,transparent) 62%);pointer-events:none}
 .ph-say{flex:0 1 auto;min-height:0;display:flex;flex-direction:column;align-items:center;padding:4px 26px 18px;margin-bottom:auto;text-align:center}
 .jv-look-humanoid .ph-say{margin-bottom:0}
 .ph-state{margin:0 0 10px;font-size:14px;color:var(--muted)}
@@ -339,14 +357,14 @@ const CSS = `
 @keyframes ph-up{from{opacity:0;transform:translateY(14px)}}
 .ph-note{margin:14px 0 0;padding:10px 16px;border-radius:16px;background:var(--glass);font-size:14px;line-height:1.45;color:var(--text)}
 .ph-ideas{flex:none;display:flex;gap:8px;overflow-x:auto;padding:0 16px 14px;scrollbar-width:none;scroll-snap-type:x proximity;scroll-padding:16px}
-.ph-ideas button,.pv-asks button{flex:none;display:inline-flex;align-items:center;gap:8px;height:44px;padding:0 16px;border:1px solid var(--edge);border-radius:22px;background:var(--glass);color:var(--text);font:400 14px "Geist Variable",sans-serif;scroll-snap-align:start;transition:background .2s,border-color .2s,color .2s}
-.ph-ideas button.on{background:color-mix(in srgb,var(--acc) 28%,#1c0808);border-color:color-mix(in srgb,var(--acc) 75%,#fff);color:#fff}
+.ph-ideas button,.pv-asks button{flex:none;display:inline-flex;align-items:center;gap:8px;height:44px;padding:0 16px;border:1px solid var(--edge);border-radius:22px;background:var(--glass);color:var(--text);font:400 14px var(--hud-font,"Geist Variable",sans-serif);scroll-snap-align:start;transition:background .2s,border-color .2s,color .2s}
+.ph-ideas button.on{background:color-mix(in srgb,var(--acc) 28%,var(--card,#1d0b0b));border-color:color-mix(in srgb,var(--acc) 75%,#fff);color:#fff}
 .ph-dock{flex:none;display:flex;align-items:center;gap:4px;margin:0 14px 6px;padding:7px;border-radius:36px;background:var(--glass);backdrop-filter:blur(22px) saturate(1.5);box-shadow:inset 0 1px 0 rgba(255,255,255,.16),inset 0 0 0 1px var(--edge),0 12px 40px rgba(0,0,0,.5)}
 .ph-dock::before{content:"";position:absolute;inset:-14px 6%;z-index:-1;border-radius:50px;background:linear-gradient(90deg,var(--acc),var(--warm),var(--acc)) 0/200% 100%;filter:blur(24px);opacity:.16;transition:opacity .5s;animation:ph-flow 5s linear infinite}
 .ph-dock-listening::before,.ph-dock-speaking::before{opacity:.45}
 .ph-dock-thinking::before{opacity:.5;animation-duration:1.4s}
 @keyframes ph-flow{to{background-position:200% 0}}
-.ph-dock input{flex:1;min-width:0;height:56px;padding:0 6px;border:0;background:none;color:var(--text);font:400 17px "Geist Variable",sans-serif}
+.ph-dock input{flex:1;min-width:0;height:56px;padding:0 6px;border:0;background:none;color:var(--text);font:400 17px var(--hud-font,"Geist Variable",sans-serif)}
 .ph-dock input:focus-visible{outline:none!important}
 .ph-dock:focus-within{box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--acc) 70%,#fff),0 12px 40px rgba(0,0,0,.5)}
 .ph-dock input::placeholder{color:var(--muted);opacity:1}
@@ -357,46 +375,46 @@ const CSS = `
 .ph-bars i:nth-child(2){animation-delay:-.5s}.ph-bars i:nth-child(3){animation-delay:-.2s}.ph-bars i:nth-child(4){animation-delay:-.7s}
 @keyframes ph-bar{to{transform:scaleY(1)}}
 .ph-scrim{position:absolute!important;inset:0;z-index:5;display:flex;align-items:flex-end;background:rgba(0,0,0,.6);animation:jv-fade .2s}
-.ph-sheet{display:flex;flex-direction:column;width:100%;height:78dvh;border-radius:32px 32px 0 0;background:#170808;box-shadow:inset 0 1px 0 rgba(255,255,255,.14);animation:ph-rise .42s cubic-bezier(.2,.9,.25,1)}
+.ph-sheet{display:flex;flex-direction:column;width:100%;height:78dvh;contain:layout style;border-radius:32px 32px 0 0;background:var(--sheet,#170808);box-shadow:inset 0 1px 0 rgba(255,255,255,.14);animation:ph-rise .42s cubic-bezier(.2,.9,.25,1)}
 @keyframes ph-rise{from{transform:translateY(100%)}}
 .ph-sheet>header{display:flex;align-items:center;justify-content:space-between;padding:14px 12px 10px 16px}
 .ph-tabs{display:flex;padding:4px;border-radius:28px;background:rgba(255,255,255,.07)}
-.ph-tabs button{min-height:48px;padding:0 17px;border:0;border-radius:24px;background:none;color:var(--muted);font:500 15px "Geist Variable",sans-serif;transition:background .25s,color .25s}
-.ph-tabs button[aria-selected=true],.ph-tabs button[aria-pressed=true]{background:var(--text);color:#1a0505}
+.ph-tabs button{min-height:48px;padding:0 17px;border:0;border-radius:24px;background:none;color:var(--muted);font:500 15px var(--hud-font,"Geist Variable",sans-serif);transition:background .25s,color .25s}
+.ph-tabs button[aria-selected=true],.ph-tabs button[aria-pressed=true]{background:var(--text);color:var(--bg,#050102)}
 .ph-body{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:10px;padding:8px 18px max(env(safe-area-inset-bottom),24px)}
-.ph-msg{flex:none;margin:0;max-width:86%;font-size:16px;line-height:1.5;overflow-wrap:anywhere}
-.ph-msg.ph-user{align-self:flex-end;padding:11px 16px;border-radius:22px 22px 6px 22px;background:color-mix(in srgb,var(--acc) 34%,#1c0808)}
+.ph-msg{flex:none;margin:0;max-width:86%;font-size:16px;line-height:1.5;overflow-wrap:anywhere;content-visibility:auto;contain-intrinsic-size:auto 44px}
+.ph-msg.ph-user{align-self:flex-end;padding:11px 16px;border-radius:22px 22px 6px 22px;background:color-mix(in srgb,var(--acc) 34%,var(--card,#1c0808))}
 .ph-msg.ph-ultron{align-self:flex-start;display:flex;flex-direction:column;align-items:flex-start;gap:6px;padding:4px 0}
-.ph-copy{display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border:1px solid var(--edge);border-radius:14px;background:rgba(255,255,255,.06);color:var(--muted);font:400 12px "Geist Variable",sans-serif}
+.ph-copy{display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border:1px solid var(--edge);border-radius:14px;background:rgba(255,255,255,.06);color:var(--muted);font:400 12px var(--hud-font,"Geist Variable",sans-serif)}
 .ph-msg.ph-system{align-self:center;text-align:center;font-size:14px;color:var(--muted)}
 .ph-pilot{height:auto;max-height:86dvh;overflow-y:auto;gap:14px;padding-bottom:max(env(safe-area-inset-bottom),24px)}
-.ph-pilot h2{margin:0;font:500 21px/1.3 "Geist Variable",sans-serif}
+.ph-pilot h2{margin:0;font:500 21px/1.3 var(--hud-font,"Geist Variable",sans-serif)}
 .ph-pilot p{margin:0;padding:0 16px;font-size:16px;line-height:1.5}.ph-pilot .ph-fine{font-size:14px;color:var(--muted)}
 .ph-give{display:flex;gap:8px;padding:0 16px}
-.ph-give button{flex:1;height:48px;border:1px solid var(--edge);border-radius:24px;background:var(--glass);color:var(--text);font:500 15px "Geist Variable",sans-serif}
-.ph-start{flex:none;height:54px;margin:0 16px;border:0;border-radius:27px;background:var(--text);color:#1a0505;font:600 17px "Geist Variable",sans-serif}
-.ph-lessons{padding:0 16px}.ph-lessons h3{margin:6px 0;font:500 17px "Geist Variable",sans-serif}
+.ph-give button{flex:1;height:48px;border:1px solid var(--edge);border-radius:24px;background:var(--glass);color:var(--text);font:500 15px var(--hud-font,"Geist Variable",sans-serif)}
+.ph-start{flex:none;height:54px;margin:0 16px;border:0;border-radius:27px;background:var(--text);color:var(--bg,#050102);font:600 17px var(--hud-font,"Geist Variable",sans-serif)}
+.ph-lessons{padding:0 16px}.ph-lessons h3{margin:6px 0;font:500 17px var(--hud-font,"Geist Variable",sans-serif)}
 .ph-lessons summary{min-height:48px;display:flex;align-items:center;font-size:16px;overflow-wrap:anywhere}.ph-lessons summary::after{content:"+";margin-left:auto;padding-left:12px;font-size:22px;color:var(--muted)}.ph-lessons details[open]>summary::after{content:"–"}
 .ph-lessons ol{list-style:decimal;margin:0 0 12px;padding-left:22px;font-size:15px;line-height:1.6;color:var(--muted)}.ph-lessons .ph-give{padding:0 0 12px}.ph-lessons .ph-give button{display:inline-flex;align-items:center;justify-content:center;gap:8px}
 .ph-empty{margin:auto;max-width:28ch;text-align:center;font-size:16px;line-height:1.5;color:var(--muted)}
 .ph-body .jv-feed{max-height:none;gap:16px}
-.ph-body .jv-feed b,.ph-body .jv-feed time,.ph-body .jv-meter span,.ph-body .jv-meter b,.ph-body dt{font-family:"Geist Variable",sans-serif;font-size:14px;letter-spacing:0;text-transform:none}
+.ph-body .jv-feed b,.ph-body .jv-feed time,.ph-body .jv-meter span,.ph-body .jv-meter b,.ph-body dt{font-family:var(--hud-font,"Geist Variable",sans-serif);font-size:14px;letter-spacing:0;text-transform:none}
 .ph-body .jv-feed b{color:var(--text)}.ph-body .jv-feed span{font-size:14px}
 .ph-body .jv-meters{grid-template-columns:1fr;gap:18px}
 .ph-body dl{display:grid;grid-template-columns:auto 1fr;gap:12px;margin:10px 0 0;font-size:15px}
 .ph-body dt{color:var(--muted)}.ph-body dd{margin:0;text-align:right;overflow-wrap:anywhere}
 .ph-seeing .ph-core,.ph-seeing .ph-aura,.ph-seeing .ph-top{display:none}
 .ph-seeing{pointer-events:none;justify-content:flex-end}.ph-seeing>*{pointer-events:auto}
-.ph-seeing .ph-say{margin:0 14px 78px;padding:16px 20px;border-radius:26px;background:rgba(14,4,4,.78);text-align:left;align-items:flex-start}
+.ph-seeing .ph-say{margin:0 14px 78px;padding:16px 20px;border-radius:26px;background:color-mix(in srgb,var(--bg,#050102) 80%,transparent);text-align:left;align-items:flex-start}
 .ph-seeing .ph-head{max-width:none;font-size:18px;line-height:1.42;font-weight:400;letter-spacing:0;max-height:30dvh;text-wrap:pretty}
 .ph-seeing .ph-note{margin:0;padding:0;background:none}
-.jv-phone .jv-drawer{width:100%;border:0;background:#0d0404;gap:22px;padding:max(env(safe-area-inset-top),36px) 20px max(env(safe-area-inset-bottom),28px)}
-.jv-phone .jv-drawer h2{font:400 28px/1 "Geist Variable",sans-serif;letter-spacing:-.02em;text-transform:none;color:var(--text)}
+.jv-phone .jv-drawer{width:100%;border:0;background:var(--drawer,#0d0404);gap:22px;padding:max(env(safe-area-inset-top),36px) 20px max(env(safe-area-inset-bottom),28px)}
+.jv-phone .jv-drawer h2{font:400 28px/1 var(--hud-font,"Geist Variable",sans-serif);letter-spacing:-.02em;text-transform:none;color:var(--text)}
 .jv-phone .jv-drawer label,.jv-phone .jv-drawer fieldset{font-size:15px}
 .jv-phone .jv-drawer legend{font-size:18px;font-weight:500;color:var(--text);margin-bottom:12px}
-.jv-phone .jv-drawer select,.jv-phone .jv-drawer label>input:not([type]),.jv-phone .jv-drawer label>input[type=password]{width:100%;min-width:0;height:52px;padding:0 14px;border:1px solid var(--edge);border-radius:16px;background:#1d0b0b;color:var(--text);font:400 16px "Geist Variable",sans-serif}
+.jv-phone .jv-drawer select,.jv-phone .jv-drawer label>input:not([type]),.jv-phone .jv-drawer label>input[type=password]{width:100%;min-width:0;height:52px;padding:0 14px;border:1px solid var(--edge);border-radius:16px;background:var(--card,#1d0b0b);color:var(--text);font:400 16px var(--hud-font,"Geist Variable",sans-serif)}
 .jv-phone .jv-drawer .jv-icon{width:48px;height:48px;border-radius:50%;border:0;background:rgba(255,255,255,.08)}
-.jv-phone .jv-drawer .jv-reset{height:52px;border-radius:26px;border-color:var(--edge);color:var(--text);font:500 15px "Geist Variable",sans-serif}
+.jv-phone .jv-drawer .jv-reset{height:52px;border-radius:26px;border-color:var(--edge);color:var(--text);font:500 15px var(--hud-font,"Geist Variable",sans-serif)}
 .jv-phone .pl-mode button{flex:1}
 .jv-phone [role=switch]{appearance:none;flex:none;position:relative;width:56px;height:32px;margin:0;border-radius:16px;background:rgba(255,255,255,.16);transition:background .2s}
 .jv-phone [role=switch]::before{content:"";position:absolute;inset:-8px}

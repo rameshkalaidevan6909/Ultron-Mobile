@@ -6,6 +6,15 @@ export type Notes = { version: string; items: [title: string, text: string][] };
 
 export const NOTES: Notes[] = [
   {
+    version: '1.0.8',
+    items: [
+      ['16 full HUD themes', 'Pick from Ultron Red, Iron Arc, Neon Cyber, Jarvis Gold, Matrix Emerald, Quantum Violet, Cyber Magenta, Solar Flare, Arctic Ice, Toxic Venom, Royal Sapphire, Rose Gold, Aurora Teal, Obsidian Mono, AMOLED Pitch and more. Tap the palette icon at the top to switch anytime.'],
+      ['8 stylish fonts', 'Switch between Geist Modern, Orbitron Sci-Fi, Rajdhani Tactical, Space Grotesk, Syne Display, JetBrains Mono, Playfair Royal, and crisp Noto Tamil — all bundled offline.'],
+      ['Advanced mobile optimization', 'Adaptive WebGL GPU particle scaling, Balanced / Ultra 60fps / Battery Saver modes, zero background battery drain when minimized, and faster UI updates.'],
+      ['Tamil and Tanglish voice + offline commands', 'Speak or type in தமிழ் or Tanglish for AI replies and offline quick controls (torch, battery, volume, media, apps, alarms and timers).'],
+    ],
+  },
+  {
     version: '1.0.7',
     items: [
       ['Routines', 'One phrase does several things. Say “When I say movie time, volume 40 and open Netflix”. Then just say “Movie time”.'],

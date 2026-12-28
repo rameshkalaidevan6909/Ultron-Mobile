@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { ArrowLeft, AudioLines, ChevronRight, CircleHelp, ExternalLink, Heart, KeyRound, MessageSquareText, Monitor, Palette, type LucideIcon } from 'lucide-react';
+import { ArrowLeft, AudioLines, Check, ChevronRight, CircleHelp, ExternalLink, Heart, KeyRound, MessageSquareText, Monitor, Palette, type LucideIcon } from 'lucide-react';
 import { cloudNames, errorText, openKeyPage } from '../lib/brain';
 import type { PhoneLink } from '../lib/phone';
 import { NOTES, type Notes } from '../lib/releaseNotes';
 import type { License } from '../lib/license';
+import { FONTS, FONT_KEYS, PERF_PROFILES, resolveFont, type PerfMode, type ThemeDef } from '../lib/themes';
 import type { Settings } from '../pages/UltronPage';
 import { OtherAi, PhoneLinkSettings } from './PhoneLink';
 import { GemmaStep, KeyStep, SETUP_CSS, useGemma } from './PhoneSetup';
@@ -43,10 +44,11 @@ const LANGS: Record<Settings['lang'], string> = {
 };
 type LookId = Settings['orb'] | 'humanoid';
 const LOOKS: [LookId, string, string][] = [
-  ['neural', 'Neural orb', 'The red orb that reacts to everything. Ultron’s own'],
-  ['classic', 'Web orb', 'A glowing web. Lighter, for older phones'],
+  ['neural', 'Neural orb', 'The reactive particle orb. Adapts to every theme'],
+  ['classic', 'Web orb', 'A glowing neural web. Ultra-light for older phones'],
   ['humanoid', 'Humanoid', 'The hologram, full screen'],
 ];
+const PERFS: PerfMode[] = ['balanced', 'smooth', 'saver'];
 const lookOf = (s: Settings): LookId => (s.look === 'humanoid' ? 'humanoid' : s.orb);
 const HELP: [title: string, text: string, say?: string][] = [
   ['Talk to it', 'Tap the orb and speak in English, Tamil, Tanglish or Hindi, or type below.', 'What’s the weather today?'],
@@ -54,7 +56,7 @@ const HELP: [title: string, text: string, say?: string][] = [
   ['Show it something', 'Tap the camera, point it at a menu, a plant or a page, and ask.', 'Translate this'],
   ['Let it use your apps', 'Tap the crosshair and say the task. Pilot asks before it posts, sends, buys or deletes, and STOP ends it.', 'Open the calculator and work out 5 plus 4'],
   ['Memory', 'It keeps what you tell it on this phone.', 'Remember that I park on level 3'],
-  ['Change the look', 'Tap the figure at the top, or say it.', 'Humanoid mode'],
+  ['Change the look', 'Tap the figure or palette icon at the top, or say it.', 'Humanoid mode'],
   ['With your PC', 'When it’s linked, your PC gets the commands. Add “on my phone” to do them here.', 'Set an alarm for 7 on my phone'],
 ];
 
@@ -65,7 +67,7 @@ type Props = {
   update: (patch: Partial<Settings>) => void;
   onReset: () => void;
   onLook: (look: Settings['look'], orb: Settings['orb']) => void;
-  accents: Record<Settings['accent'], { label: string; c: string }>;
+  accents: Record<Settings['accent'], Pick<ThemeDef, 'label' | 'c'> & Partial<ThemeDef>>;
   pcVoices: readonly (readonly [id: string, name: string])[];
   phoneVoices: SpeechSynthesisVoice[];
   link: PhoneLink;
@@ -220,6 +222,60 @@ export function PhoneSettings(p: Props) {
         {page === 'look' && (
           <>
             <fieldset>
+              <legend>Theme <output>{p.accents[s.accent]?.label ?? 'Ultron Red'} · {Object.keys(p.accents).length} styles</output></legend>
+              <div className="ps-themes">
+                {(Object.keys(p.accents) as Settings['accent'][]).map((k) => {
+                  const th = p.accents[k];
+                  const active = s.accent === k;
+                  return (
+                    <button
+                      key={k}
+                      type="button"
+                      className={`ps-theme ${active ? 'on' : ''}`}
+                      style={{ '--tc': th.c, '--tw': th.warm ?? th.c, '--tbg': th.bg ?? '#050102' } as CSSProperties}
+                      onClick={() => update({ accent: k })}
+                      aria-label={th.label}
+                      aria-pressed={active}
+                    >
+                      <span className="ps-orb-dot" aria-hidden />
+                      <span className="ps-theme-meta">
+                        <b>{th.label}</b>
+                        <small>{th.tag ?? 'HUD Theme'}</small>
+                      </span>
+                      {active && <span className="ps-theme-check" aria-hidden><Check size={14} /></span>}
+                    </button>
+                  );
+                })}
+              </div>
+            </fieldset>
+            <fieldset>
+              <legend>Font style <output>{FONTS[resolveFont(s.font)].label} · {FONT_KEYS.length} fonts</output></legend>
+              <div className="ps-fonts">
+                {FONT_KEYS.map((fid) => {
+                  const f = FONTS[fid];
+                  const active = resolveFont(s.font) === fid;
+                  return (
+                    <button
+                      key={fid}
+                      type="button"
+                      className={`ps-font ${active ? 'on' : ''}`}
+                      style={{ fontFamily: f.family }}
+                      onClick={() => update({ font: fid })}
+                      aria-label={f.label}
+                      aria-pressed={active}
+                    >
+                      <span className="ps-font-sample">{f.sample}</span>
+                      <span className="ps-font-meta">
+                        <b>{f.label}</b>
+                        <small>{f.tag}</small>
+                      </span>
+                      {active && <span className="ps-theme-check" aria-hidden><Check size={14} /></span>}
+                    </button>
+                  );
+                })}
+              </div>
+            </fieldset>
+            <fieldset>
               <legend>Your default look</legend>
               <Card>
                 {LOOKS.map(([l, name, about]) => (
@@ -232,12 +288,15 @@ export function PhoneSettings(p: Props) {
             </fieldset>
             <p className="jv-hint">Ultron opens with this one. Say “humanoid mode” or “orb mode”, or tap the figure at the top, to change it for now.</p>
             <fieldset>
-              <legend>Colour <output>{p.accents[s.accent].label}</output></legend>
-              <div className="jv-swatches">
-                {(Object.keys(p.accents) as Settings['accent'][]).map((k) => (
-                  <button key={k} className={s.accent === k ? 'on' : ''} style={{ '--sw': p.accents[k].c } as CSSProperties} onClick={() => update({ accent: k })} aria-label={p.accents[k].label} aria-pressed={s.accent === k} />
+              <legend>Performance &amp; battery</legend>
+              <Card>
+                {PERFS.map((m) => (
+                  <label key={m} className="ps-row">
+                    <span><b>{PERF_PROFILES[m].label}</b><small>{PERF_PROFILES[m].about}</small></span>
+                    <input type="radio" name="perf" checked={(s.perf ?? 'balanced') === m} onChange={() => update({ perf: m })} />
+                  </label>
                 ))}
-              </div>
+              </Card>
             </fieldset>
           </>
         )}
@@ -389,14 +448,14 @@ function Support({ supporter, onKey, onSupport }: { supporter: Props['supporter'
 
 const CSS = `
 .jv-phone .jv-drawer.ps{position:fixed;inset:0;z-index:10;display:block;color-scheme:dark;padding-top:0;animation:ps-in .22s cubic-bezier(.2,.8,.2,1)}
-.ps-head{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:8px;max-width:640px;margin:0 auto;padding:max(env(safe-area-inset-top),36px) 0 14px;background:#0d0404}
+.ps-head{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:8px;max-width:640px;margin:0 auto;padding:max(env(safe-area-inset-top),36px) 0 14px;background:var(--drawer,#0d0404)}
 .ps-head .ph-ico{flex:none;margin-left:-10px}
 .jv-phone .ps-head h2{flex:1;min-width:0;line-height:1.15;outline:none;overflow-wrap:anywhere}
 .ps-page{display:flex;flex-direction:column;gap:22px;max-width:640px;margin:0 auto;padding-top:6px;animation:ps-in .22s cubic-bezier(.2,.8,.2,1)}
 @keyframes ps-in{from{opacity:0;transform:translateX(24px)}}
-.ps-card{overflow:hidden;border:1px solid var(--edge);border-radius:24px;background:#1d0b0b}
+.ps-card{overflow:hidden;border:1px solid var(--edge);border-radius:24px;background:var(--card,#1d0b0b)}
 .ps-card>*+*{border-top:1px solid var(--edge)}
-.jv-phone .jv-drawer .ps-row{display:flex;flex-direction:row;align-items:center;gap:18px;width:100%;min-height:72px;padding:12px 18px;border-width:0;background:none;color:var(--text);text-align:left;font:400 16px/1.35 "Geist Variable",sans-serif}
+.jv-phone .jv-drawer .ps-row{display:flex;flex-direction:row;align-items:center;gap:18px;width:100%;min-height:72px;padding:12px 18px;border-width:0;background:none;color:var(--text);text-align:left;font:400 16px/1.35 var(--hud-font,"Geist Variable",sans-serif)}
 .ps-card>.ps-row+.ps-row{border-top:1px solid var(--edge)!important}
 .ps-row:active{background:rgba(255,255,255,.07)}
 .ps-row:focus-visible{outline-offset:-3px}
@@ -410,16 +469,26 @@ const CSS = `
 .ps input[type=radio]{flex:none;width:24px;height:24px;margin:0;accent-color:var(--acc)}
 .ps-text{padding:16px 18px;font-size:16px;line-height:1.45}.ps-text b{font-size:17px}
 .ps-text p{margin:4px 0 0;color:var(--muted);text-wrap:pretty}.ps-text q{display:block;margin-top:8px;color:var(--text)}
-.ps h3{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px;margin:0 0 10px;font:500 18px/1.3 "Geist Variable",sans-serif;color:var(--text)}
+.ps h3{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px;margin:0 0 10px;font:500 18px/1.3 var(--hud-font,"Geist Variable",sans-serif);color:var(--text)}
 .ps h3 small{margin:0}
 .ps form,.ps-ask{display:flex;flex-direction:column;gap:14px}.ps-ask p{margin:0;font-size:16px;line-height:1.45;color:var(--text)}
 .ps .jv-hint{margin:0}.ps .jv-reset{flex:none}
 .jv-phone .jv-drawer .pu.ps-pu{position:static;padding:0;overflow:visible;background:none}
 .jv-phone .ps-new{height:auto;max-height:86dvh;padding:28px 0 max(env(safe-area-inset-bottom),20px)}
-.ps-new h2{margin:0;padding:0 24px 8px;font:400 26px/1.2 "Geist Variable",sans-serif;letter-spacing:-.02em}
+.ps-new h2{margin:0;padding:0 24px 8px;font:400 26px/1.2 var(--hud-font,"Geist Variable",sans-serif);letter-spacing:-.02em}
 .ps-scroll{flex:1;min-height:0;overflow-y:auto;padding:0 6px;margin-bottom:14px}.ps-scroll>*+*{border-top:1px solid var(--edge)}
 .ps-new .ph-start{flex:none}
-/* narrow phones, big text: the colours wrap */
+.ps-themes,.ps-fonts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.ps-theme{position:relative;display:flex;align-items:center;gap:12px;padding:12px;border:1px solid var(--edge);border-radius:20px;background:color-mix(in srgb,var(--tc) 8%,var(--tbg));color:var(--text);text-align:left;font-family:var(--hud-font,"Geist Variable",sans-serif);transition:border-color .2s,transform .15s,box-shadow .2s}
+.ps-theme.on{border-color:var(--tc);box-shadow:0 0 0 1px var(--tc),0 8px 22px color-mix(in srgb,var(--tc) 26%,transparent)}
+.ps-orb-dot{flex:none;width:36px;height:36px;border-radius:50%;background:radial-gradient(circle at 35% 32%,var(--tw),var(--tc) 58%,color-mix(in srgb,var(--tc) 20%,var(--tbg)) 100%);box-shadow:0 0 16px color-mix(in srgb,var(--tc) 65%,transparent)}
+.ps-theme-meta,.ps-font-meta{flex:1;min-width:0;display:flex;flex-direction:column}
+.ps-theme-meta b,.ps-font-meta b{font-size:14px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ps-theme-meta small,.ps-font-meta small{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ps-theme-check{position:absolute;top:8px;right:8px;display:grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--acc);color:#050102}
+.ps-font{position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:14px 12px 12px;border:1px solid var(--edge);border-radius:20px;background:var(--card,#1d0b0b);color:var(--text);text-align:left;transition:border-color .2s,box-shadow .2s}
+.ps-font.on{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc),0 8px 20px color-mix(in srgb,var(--acc) 22%,transparent)}
+.ps-font-sample{font-size:16px;font-weight:500;letter-spacing:.03em;color:color-mix(in srgb,var(--acc) 35%,var(--text));white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 .jv-phone .ps .jv-swatches{flex-wrap:wrap;justify-content:flex-start;gap:12px}
 @media (prefers-reduced-motion:reduce){.jv-phone .jv-drawer.ps,.ps-page{animation:none}}
 `;

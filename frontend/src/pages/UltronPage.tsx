@@ -35,6 +35,7 @@ import { IN_APP, VisionMode, visionFrame } from '../components/VisionMode';
 import { OrbParams, demoFrame, resolveOrbState, splitStatusFrames, type BrainErrorDetail, type Effort, type OrbEvent, type OrbState } from '../lib/orbStates';
 import { ErrorReportPanel } from '../components/ErrorReportPanel';
 import type { ErrorReportInput } from '../lib/errorReport';
+import { ACCENTS, PERF_PROFILES, resolveAccent, resolveFont, themeVars, type Accent, type FontId, type PerfMode } from '../lib/themes';
 
 /**
  * Ultron voice mode — a holographic HUD around a reactive core.
@@ -55,17 +56,6 @@ type Phase = 'idle' | 'listening' | 'thinking' | 'speaking';
 type Look = 'orb' | 'humanoid';
 type Line = { role: 'user' | 'ultron' | 'system'; text: string; meta?: string };
 
-const ACCENTS = {
-  ultron: { label: 'Ultron red', c: '#ff2a1f' },
-  neon: { label: 'Neon blue', c: '#2f9bff' },
-  arc: { label: 'Arc cyan', c: '#3ee6ff' },
-  crimson: { label: 'Crimson', c: '#ff4d5e' },
-  gold: { label: 'Gold', c: '#ffc247' },
-  emerald: { label: 'Emerald', c: '#3dffa8' },
-  violet: { label: 'Violet', c: '#b388ff' },
-} as const;
-type Accent = keyof typeof ACCENTS;
-
 const KOKORO_VOICES = [
   ['bm_george', 'George — British male'],
   ['bm_lewis', 'Lewis — British male'],
@@ -82,6 +72,8 @@ const isMaleVoice = (id: string) => id[1] === 'm';
 
 export type Settings = {
   accent: Accent;
+  font?: FontId;
+  perf?: PerfMode;
   ears: 'browser' | 'whisper'; // browser = Edge/Chrome cloud recognition, live + fast
   lang: 'en-IN' | 'ta-IN' | 'en-GB' | 'en-US' | 'hi-IN' | 'pt-BR' | 'es-ES';
   engine: 'ultron' | 'browser' | 'kokoro';
@@ -103,6 +95,8 @@ export type Settings = {
 
 const DEFAULTS: Settings = {
   accent: 'ultron',
+  font: 'geist',
+  perf: 'balanced',
   ears: 'browser',
   lang: 'en-IN',
   engine: 'ultron',
@@ -159,6 +153,9 @@ function loadSettings(): Settings {
     if (saved.ultron !== 2) Object.assign(saved, { ultron: 2, engine: 'ultron', accent: 'ultron' });
     // An older build saved the humanoid as an orb style; it is a separate look now.
     if (saved.orb !== 'neural' && saved.orb !== 'classic') delete saved.orb;
+    saved.accent = resolveAccent(saved.accent);
+    saved.font = resolveFont(saved.font);
+    if (saved.perf !== 'balanced' && saved.perf !== 'smooth' && saved.perf !== 'saver') saved.perf = 'balanced';
     // Phone, once: everyone starts with the neural orb, then chooses their own default in Settings.
     if (onPhone() && !saved.look) Object.assign(saved, { look: 'orb', orb: 'neural' });
     return { ...DEFAULTS, ...saved };
@@ -1658,7 +1655,8 @@ export function UltronPage() {
   }, [settings.autoListen, tour, startMic]);
 
   useEffect(() => {
-    const id = setInterval(() => setNow(new Date()), 1000);
+    // On mobile, avoid re-rendering the entire HUD every second when no live seconds clock is shown.
+    const id = setInterval(() => setNow(new Date()), onPhone() ? 60_000 : 1000);
     if (typeof speechSynthesis === 'undefined') return () => clearInterval(id); // Android WebView
     const loadVoices = () => setVoices(speechSynthesis.getVoices());
     loadVoices();
@@ -1676,8 +1674,10 @@ export function UltronPage() {
   // ------------------------------------------------------- VAD + spectrum loop
   useEffect(() => {
     const canvas = canvasRef.current!;
-    // The v3 neural orb needs WebGL2; without it (or if chosen in Settings) the classic web is drawn.
-    const orb = settingsRef.current.orb === 'neural' ? NeuralOrb.create(canvas) : null;
+    const phone = onPhone();
+    const perfProfile = PERF_PROFILES[settingsRef.current.perf ?? 'balanced'];
+    // The v3 neural orb needs WebGL2; on mobile, scale particle count to the chosen performance profile.
+    const orb = settingsRef.current.orb === 'neural' ? NeuralOrb.create(canvas, phone ? perfProfile.grains : 96000) : null;
     const g = orb ? null : canvas.getContext('2d');
     const buf = new Float32Array(1024);
     const mesh = orb ? null : makeMesh();
@@ -1699,6 +1699,8 @@ export function UltronPage() {
 
     const frame = (t: number) => {
       cancelAnimationFrame(raf); // the background ticker may call this too
+      // On Android, pause rendering completely when app is backgrounded to save battery.
+      if (phone && document.hidden) return;
       raf = requestAnimationFrame(frame);
       const p = phaseRef.current;
       const micLevel = rms(micAnalyserRef.current);
@@ -1745,11 +1747,20 @@ export function UltronPage() {
         cancelAnimationFrame(raf);
         return setOrbRun((n) => n + 1);
       }
-      // 30 frames a second is plenty on a phone, behind another window, and while thinking:
-      // a local model answers on the same graphics chip.
-      const calm = onPhone() || p === 'thinking' || !document.hasFocus();
-      if (coveredRef.current || (calm && t - lastT < 30)) return;
-      const dpr = Math.min(window.devicePixelRatio || 1, onPhone() ? 1.6 : 2);
+      if (coveredRef.current) return;
+      // Adaptive frame pacing: smooth during active voice, cool & power-saving when idle or thinking.
+      const prof = PERF_PROFILES[settingsRef.current.perf ?? 'balanced'];
+      const minGap = phone
+        ? p === 'thinking'
+          ? Math.max(prof.idleMs, 42)
+          : p === 'idle'
+            ? prof.idleMs
+            : prof.activeMs
+        : p === 'thinking' || !document.hasFocus()
+          ? 30
+          : 0;
+      if (minGap > 0 && t - lastT < minGap) return;
+      const dpr = Math.min(window.devicePixelRatio || 1, phone ? prof.maxDpr : 2);
       const size = canvas.clientWidth;
       if (canvas.width !== Math.round(size * dpr)) {
         canvas.width = canvas.height = Math.round(size * dpr);
@@ -1774,7 +1785,7 @@ export function UltronPage() {
           listen: tour ? tour.listen : p === 'listening' ? lvl : 0,
           sinceWake: tour ? tour.sinceWake : (t - o.wakeAt) / 1000,
           sinceDone: tour ? tour.sinceDone : (t - o.doneAt) / 1000,
-          accent: ACCENTS[settingsRef.current.accent].c,
+          accent: ACCENTS[resolveAccent(settingsRef.current.accent)].c,
         });
         return;
       }
@@ -1782,7 +1793,7 @@ export function UltronPage() {
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
       g.clearRect(0, 0, size, size);
       const c = size / 2;
-      const col = ACCENTS[settingsRef.current.accent].c;
+      const col = ACCENTS[resolveAccent(settingsRef.current.accent)].c;
 
       // Ultron's mind: synapses fire on each change of state, with the voice, and nonstop while thinking
       if (p !== lastPhase) {
@@ -1794,21 +1805,31 @@ export function UltronPage() {
       drawSphere(g, mesh, c, size * 0.26, t, lvl, col);
     };
     raf = requestAnimationFrame(frame);
-    // Animation frames stop in a background tab, which would stop voice detection
-    // too. A worker's timer keeps running there.
-    const ticker = new Worker(new URL('../lib/ticker.worker.ts', import.meta.url), { type: 'module' });
-    ticker.onmessage = () => {
-      if (document.hidden) frame(performance.now());
+    const onVis = () => {
+      if (!document.hidden && phone) {
+        lastT = 0;
+        raf = requestAnimationFrame(frame);
+      }
     };
+    document.addEventListener('visibilitychange', onVis);
+    // Desktop browser tabs pause rAF when hidden, so a worker keeps WebAudio VAD alive.
+    // On Android, speech runs natively in VoicePlugin — skipping the worker eliminates background wakeups.
+    const ticker = phone ? null : new Worker(new URL('../lib/ticker.worker.ts', import.meta.url), { type: 'module' });
+    if (ticker) {
+      ticker.onmessage = () => {
+        if (document.hidden) frame(performance.now());
+      };
+    }
     return () => {
-      ticker.terminate();
+      document.removeEventListener('visibilitychange', onVis);
+      ticker?.terminate();
       cancelAnimationFrame(raf);
       orb?.dispose();
     };
-  }, [finishUtterance, stopEars, transcribe, settings.orb, orbRun]);
+  }, [finishUtterance, stopEars, transcribe, settings.orb, settings.perf, orbRun]);
 
   // ------------------------------------------------------------------- view
-  const accent = ACCENTS[settings.accent].c;
+  const hudStyle = themeVars(settings.accent, settings.font);
   const listening = (!!streamRef.current || phoneEarsRef.current) && phase !== 'idle';
   const statusText = {
     idle: 'Standby',
@@ -1824,8 +1845,8 @@ export function UltronPage() {
 
   return (
     <div
-      className={`jv ${onPhone() ? 'jv-phone' : ''} jv-${phase} jv-look-${shown} ${vision && !onPhone() && visionFloat === 'none' ? 'jv-vision-full' : ''} ${vision && visionFloat === 'app' ? 'jv-vision-mini' : ''}`}
-      style={{ '--acc': accent } as React.CSSProperties}
+      className={`jv ${onPhone() ? 'jv-phone' : ''} ${settings.perf === 'saver' ? 'jv-saver' : ''} jv-${phase} jv-look-${shown} ${vision && !onPhone() && visionFloat === 'none' ? 'jv-vision-full' : ''} ${vision && visionFloat === 'app' ? 'jv-vision-mini' : ''}`}
+      style={hudStyle}
     >
       {vision && onPhone() && <PhoneVision cam={cam} onCam={setCam} onExit={() => setVision(false)} onAsk={ask} />}
       {vision && !onPhone() && (
@@ -1879,12 +1900,13 @@ export function UltronPage() {
           waking={look === 'humanoid' && !headReady && !vision}
           update={!!updates.update}
           onLook={() => setLook(look === 'orb' ? 'humanoid' : 'orb')}
+          onThemes={() => (setSettingsPage('look'), setShowSettings(true))}
           onVision={() => setVision((v) => !v)}
           onSettings={() => (setSettingsPage('menu'), setShowSettings(true))}
           onCore={onCore}
           onDraft={setDraft}
           onAsk={ask}
-          orb={<canvas key={`${settings.orb}${orbRun}`} ref={canvasRef} className="jv-canvas" />}
+          orb={<canvas key={`${settings.orb}-${settings.perf}${orbRun}`} ref={canvasRef} className="jv-canvas" />}
           activity={
             stats?.actions?.length ? (
               <ol className="jv-feed">
