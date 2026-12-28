@@ -10,14 +10,20 @@ import '@fontsource-variable/syne';
 import '@fontsource-variable/jetbrains-mono';
 import '@fontsource-variable/playfair-display';
 import '@fontsource-variable/noto-sans-tamil';
-import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode, type TouchEvent } from 'react';
 import { ArrowUp, BatteryCharging, Brain, Camera, Check, Copy, Crosshair, Fingerprint, Flashlight, GraduationCap, Lock, MessageSquareText, Mic, Newspaper, Orbit, Palette, PersonStanding, Play, Plus, Settings2, Sparkles, Square, Sun, Timer, Trash2, VolumeX, X } from 'lucide-react';
 import { openKeyPage } from '../lib/brain';
+import { detectSwipe, SWIPE_LABELS, type TouchPoint } from '../lib/gestures';
+import { resolveAmbientBg, resolveOrbStyle, type AmbientBg, type OrbStyle } from '../lib/hudCores';
 import { PERSONAS, resolvePersona, type PersonaId } from '../lib/personas';
 import { allowPilot } from '../lib/pilot';
+import { isRichReply } from '../lib/richText';
 import { playSfx } from '../lib/sfx';
 import { addMemory, clearMemories, listMemories, removeMemory } from '../lib/skills';
 import { lessons, unlearn, type Lesson } from '../lib/teach';
+import { PERF_PROFILES, type PerfMode } from '../lib/themes';
+import { RichAnswerCard } from './RichAnswerCard';
+import { VoiceRing } from './VoiceRing';
 
 /**
  * The phone's face: one living core, one line of large text, one glass dock in thumb
@@ -191,14 +197,42 @@ export function PhoneHud(p: {
   onClearShare?: () => void;
   locked?: boolean;
   onUnlock?: () => void;
+  tacticalHud?: boolean;
+  orbGestures?: boolean;
+  ambientBg?: AmbientBg;
+  orbStyle?: OrbStyle;
+  perf?: PerfMode;
+  replyMs?: number | null;
+  onSpeakReply?: (text: string) => void;
 }) {
   const { phase, log } = p;
   const chatRef = useRef<HTMLDivElement>(null);
   const [talked, setTalked] = useState(false); // since opening: old history isn't a headline
   const [torchOn, setTorchOn] = useState(false);
   const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
+  const [islandToast, setIslandToast] = useState<string>('');
+  const [batteryPct, setBatteryPct] = useState<number | null>(null);
+  const [clockText, setClockText] = useState(() =>
+    new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+  );
+  const [online, setOnline] = useState(() => (typeof navigator !== 'undefined' ? navigator.onLine : true));
+
+  const touchStartRef = useRef<TouchPoint | null>(null);
+  const swipedRef = useRef(false);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   const sfxOn = p.sfx !== false;
+  const tacticalOn = p.tacticalHud !== false;
+  const gesturesOn = p.orbGestures !== false;
+  const ambient = resolveAmbientBg(p.ambientBg);
+  const activeCore = p.look === 'humanoid' ? 'HUMANOID' : resolveOrbStyle(p.orbStyle).toUpperCase();
   const activePersona = PERSONAS[resolvePersona(p.persona)];
+
+  const flashIsland = (msg: string) => {
+    setIslandToast(msg);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setIslandToast(''), 1700);
+  };
 
   useEffect(() => {
     if (phase === 'thinking' || phase === 'speaking') setTalked(true); // an instant answer never thinks
@@ -207,13 +241,44 @@ export function PhoneHud(p: {
     if (p.sheet === 'chat') chatRef.current?.scrollTo({ top: chatRef.current.scrollHeight });
   }, [p.sheet, log]);
 
+  // Live telemetry for Tactical HUD Corners (battery, clock, network) — ultra low power.
+  useEffect(() => {
+    if (!tacticalOn) return;
+    const tick = () => setClockText(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+    tick();
+    const id = setInterval(tick, 30_000);
+    const onNet = () => setOnline(navigator.onLine);
+    window.addEventListener('online', onNet);
+    window.addEventListener('offline', onNet);
+
+    let bat: { level: number; addEventListener?: (e: string, fn: () => void) => void; removeEventListener?: (e: string, fn: () => void) => void } | null = null;
+    const updateBat = () => bat && setBatteryPct(Math.round(bat.level * 100));
+    const nav = navigator as Navigator & { getBattery?: () => Promise<typeof bat> };
+    nav.getBattery?.().then((b) => {
+      if (!b) return;
+      bat = b;
+      updateBat();
+      b.addEventListener?.('levelchange', updateBat);
+    }).catch(() => undefined);
+
+    return () => {
+      clearInterval(id);
+      window.removeEventListener('online', onNet);
+      window.removeEventListener('offline', onNet);
+      bat?.removeEventListener?.('levelchange', updateBat);
+    };
+  }, [tacticalOn]);
+
+  useEffect(() => () => { if (toastTimerRef.current) clearTimeout(toastTimerRef.current); }, []);
+
   const last = log[log.length - 1];
   const reply = [...log].reverse().find((l) => l.role === 'ultron' && l.text)?.text ?? '';
   const asked = [...log].reverse().find((l) => l.role === 'user')?.text ?? '';
   const waiting = phase === 'thinking' && !(last?.role === 'ultron' && last.text);
   const head = p.heard || (waiting ? asked : talked && reply ? reply : p.vision ? '' : greeting(p.callMe));
+  const showRichCard = !p.vision && !p.heard && !waiting && talked && !!reply && isRichReply(reply);
   const size = head.length < 70 ? 'l' : head.length < 190 ? 'm' : 's';
-  const state = { idle: 'Tap the core to talk', listening: 'Listening', thinking: p.local ? 'Thinking on this phone. The first answer takes the longest.' : 'Thinking', speaking: 'Speaking' }[phase];
+  const state = { idle: gesturesOn ? 'Tap to talk · Swipe orb' : 'Tap the core to talk', listening: 'Listening', thinking: p.local ? 'Thinking on this phone. The first answer takes the longest.' : 'Thinking', speaking: 'Speaking' }[phase];
   const busy = phase === 'thinking' || phase === 'speaking';
   const typed = !!p.draft.trim();
   const note = last?.role === 'system' ? last.text : p.waking ? 'The humanoid is loading. It needs the internet for that.' : '';
@@ -240,6 +305,39 @@ export function PhoneHud(p: {
     }).catch(() => undefined);
   };
 
+  const onOrbTouchStart = (e: TouchEvent<HTMLButtonElement>) => {
+    if (!gesturesOn || e.touches.length !== 1) return;
+    const t = e.touches[0];
+    swipedRef.current = false;
+    touchStartRef.current = { x: t.clientX, y: t.clientY, at: Date.now() };
+  };
+
+  const onOrbTouchEnd = (e: TouchEvent<HTMLButtonElement>) => {
+    if (!gesturesOn || !touchStartRef.current || e.changedTouches.length !== 1) return;
+    const t = e.changedTouches[0];
+    const dir = detectSwipe(touchStartRef.current, { x: t.clientX, y: t.clientY, at: Date.now() });
+    touchStartRef.current = null;
+    if (!dir) return;
+    swipedRef.current = true;
+    haptic(14);
+    playSfx('wake', sfxOn);
+    flashIsland(SWIPE_LABELS[dir]);
+    if (dir === 'up') p.onSheet('chat');
+    else if (dir === 'left') p.onVision();
+    else if (dir === 'right') p.onCyclePersona?.();
+    else if (dir === 'down') p.onMorningBrief?.();
+  };
+
+  const onOrbClick = () => {
+    if (swipedRef.current) {
+      swipedRef.current = false;
+      return;
+    }
+    haptic(16);
+    playSfx(phase === 'idle' ? 'listen' : 'tap', sfxOn);
+    p.onCore();
+  };
+
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (!typed) return;
@@ -255,10 +353,76 @@ export function PhoneHud(p: {
     '--text-scale': String(p.textScale ?? 1),
   } as CSSProperties;
 
+  const islandExpanded = !!islandToast || phase !== 'idle' || p.pilot || p.vision;
+  const prof = PERF_PROFILES[p.perf ?? 'balanced'];
+  const perfTag = prof.activeMs <= 17 ? '60 FPS' : `${Math.round(1000 / prof.activeMs)} FPS`;
+
   return (
-    <div className={`ph ${p.vision ? 'ph-seeing' : ''}`} style={hudScaleStyle}>
+    <div className={`ph ${p.vision ? 'ph-seeing' : ''} ph-bg-${ambient}`} style={hudScaleStyle}>
       <style>{CSS}</style>
-      <div className="ph-aura" aria-hidden />
+      {ambient === 'aurora' && <div className="ph-aura" aria-hidden />}
+      {ambient === 'starfield' && <div className="ph-stars" aria-hidden />}
+      {ambient === 'grid' && <div className="ph-cgrid" aria-hidden />}
+
+      {tacticalOn && !p.vision && (
+        <div className="ph-tac" aria-hidden>
+          <span className="ph-brk ph-brk-tl"><i>{p.linked ? 'PC·SYNC' : online ? 'SYS·ON' : 'OFFLINE'}</i><b>{clockText}</b></span>
+          <span className="ph-brk ph-brk-tr"><b>{batteryPct !== null ? `PWR ${batteryPct}%` : 'PWR OK'}</b><i>{activePersona.short.toUpperCase()}</i></span>
+          <span className="ph-brk ph-brk-bl"><i>{activeCore} · {perfTag}</i></span>
+          <span className="ph-brk ph-brk-br"><i>{p.replyMs ? `LAT ${(p.replyMs / 1000).toFixed(1)}s` : gesturesOn ? 'SWIPE HUD' : 'HUD ACTIVE'}</i></span>
+        </div>
+      )}
+
+      <div className={`ph-island-wrap ${islandExpanded ? 'expanded' : ''}`}>
+        <button
+          type="button"
+          className={`ph-island ph-island-${phase} ${islandToast ? 'toast' : ''}`}
+          onClick={() => {
+            haptic(10);
+            playSfx('tap', sfxOn);
+            if (phase !== 'idle') p.onCore();
+            else p.onCyclePersona?.();
+          }}
+          aria-label="Live status pill"
+        >
+          {islandToast ? (
+            <span className="ph-isl-txt">{islandToast}</span>
+          ) : phase === 'listening' ? (
+            <>
+              <span className="ph-isl-bars" aria-hidden><i /><i /><i /><i /></span>
+              <span className="ph-isl-txt">Listening…</span>
+              <span className="ph-isl-stop"><Square size={10} fill="currentColor" /></span>
+            </>
+          ) : phase === 'thinking' ? (
+            <>
+              <span className="ph-isl-spin" aria-hidden />
+              <span className="ph-isl-txt">{p.local ? 'Local AI…' : 'Thinking…'}</span>
+              <span className="ph-isl-stop"><Square size={10} fill="currentColor" /></span>
+            </>
+          ) : phase === 'speaking' ? (
+            <>
+              <span className="ph-isl-bars warm" aria-hidden><i /><i /><i /><i /></span>
+              <span className="ph-isl-txt">Speaking</span>
+              <span className="ph-isl-stop"><Square size={10} fill="currentColor" /></span>
+            </>
+          ) : p.pilot ? (
+            <>
+              <span className="ph-isl-dot on" />
+              <span className="ph-isl-txt">Pilot Active</span>
+            </>
+          ) : p.vision ? (
+            <>
+              <span className="ph-isl-dot on" />
+              <span className="ph-isl-txt">Vision Live</span>
+            </>
+          ) : (
+            <>
+              <span className={`ph-isl-dot ${p.linked ? 'on' : ''}`} />
+              <span className="ph-isl-txt">{activePersona.short} · Ready</span>
+            </>
+          )}
+        </button>
+      </div>
 
       <header className="ph-top">
         <div className="ph-id">
@@ -281,7 +445,14 @@ export function PhoneHud(p: {
         </button>
       </header>
 
-      <button className="ph-core" onClick={() => (haptic(16), playSfx(phase === 'idle' ? 'listen' : 'tap', sfxOn), p.onCore())} aria-label={phase === 'idle' ? 'Start talking' : phase === 'listening' ? 'Stop listening' : 'Interrupt'}>
+      <button
+        className="ph-core"
+        onTouchStart={onOrbTouchStart}
+        onTouchEnd={onOrbTouchEnd}
+        onClick={onOrbClick}
+        aria-label={phase === 'idle' ? 'Start talking' : phase === 'listening' ? 'Stop listening' : 'Interrupt'}
+      >
+        <VoiceRing phase={phase} saver={p.perf === 'saver'} />
         <svg viewBox="0 0 400 400" aria-hidden>
           <circle cx="200" cy="200" r="190" strokeWidth="6" strokeDasharray="1 8.95" />
           <circle cx="200" cy="200" r="176" strokeWidth="1.5" strokeDasharray="120 1000" className="arc" />
@@ -290,9 +461,17 @@ export function PhoneHud(p: {
       </button>
 
       {(head || note) && (
-        <section className="ph-say" aria-live="polite">
+        <section className={`ph-say ${showRichCard ? 'ph-say-rich' : ''}`} aria-live="polite">
           <p className="ph-state">{state}</p>
-          {head && <p className={`ph-head ph-${size} ${waiting ? 'ph-wait' : ''}`}>{head}</p>}
+          {showRichCard ? (
+            <RichAnswerCard
+              text={reply}
+              onSpeak={p.onSpeakReply}
+              onExpand={() => p.onSheet('chat')}
+            />
+          ) : (
+            head && <p className={`ph-head ph-${size} ${waiting ? 'ph-wait' : ''}`}>{head}</p>
+          )}
           {note && <p className="ph-note" role="status">{note}</p>}
         </section>
       )}
@@ -386,7 +565,11 @@ export function PhoneHud(p: {
                 (log.length ? (
                   log.map((l, i) => (
                     <div key={i} className={`ph-msg ph-${l.role}`}>
-                      <span>{l.text || '···'}</span>
+                      {l.role === 'ultron' && l.text && isRichReply(l.text) ? (
+                        <RichAnswerCard text={l.text} compact />
+                      ) : (
+                        <span>{l.text || '···'}</span>
+                      )}
                       {l.role === 'ultron' && l.text && (
                         <button type="button" className="ph-copy" onClick={() => copyLine(i, l.text)} aria-label="Copy reply">
                           {copiedIdx === i ? <><Check size={13} aria-hidden /> Copied</> : <><Copy size={13} aria-hidden /> Copy</>}
@@ -595,8 +778,74 @@ const CSS = `
 .jv-phone .jv-drawer summary::after{content:"+";margin-left:auto;font-size:24px;font-weight:300;color:var(--muted)}.jv-phone .jv-drawer details[open]>summary::after{content:"–"}
 .jv-phone .jv-drawer .jv-hint{font-size:15px;line-height:1.45}
 .jv-phone .jv-swatches{justify-content:space-between;gap:4px}
-.ph-ideas::-webkit-scrollbar,.ph-head::-webkit-scrollbar,.pv-asks::-webkit-scrollbar{display:none}
-@media (max-height:640px){.ph-ideas{display:none}.ph-l{font-size:24px}} /* the keyboard is open */
-@media (orientation:landscape) and (max-height:520px){.ph-core{width:min(38vw,42dvh)}.ph-ideas{display:none}.ph-l{font-size:24px}}
+.ph-ideas::-webkit-scrollbar,.ph-head::-webkit-scrollbar,.pv-asks::-webkit-scrollbar,.ph-rcard-body::-webkit-scrollbar{display:none}
+.ph-core{touch-action:none}
+.ph-vring{position:absolute;inset:-4%;width:108%;height:108%;pointer-events:none;z-index:1}
+/* Ambient Starfield & Cyber Horizon Grid (pure CSS, OLED-friendly) */
+.ph-stars,.ph-cgrid{position:absolute!important;inset:0;z-index:-1;pointer-events:none;overflow:hidden}
+.ph-stars{background-image:
+  radial-gradient(1.3px 1.3px at 14% 22%,rgba(255,255,255,.72),transparent),
+  radial-gradient(1.5px 1.5px at 82% 18%,color-mix(in srgb,var(--warm) 80%,#fff),transparent),
+  radial-gradient(1.2px 1.2px at 42% 36%,rgba(255,255,255,.55),transparent),
+  radial-gradient(1.6px 1.6px at 73% 54%,color-mix(in srgb,var(--acc) 75%,#fff),transparent),
+  radial-gradient(1.2px 1.2px at 22% 68%,rgba(255,255,255,.6),transparent),
+  radial-gradient(1.4px 1.4px at 88% 76%,rgba(255,255,255,.55),transparent),
+  radial-gradient(1px 1px at 56% 14%,rgba(255,255,255,.45),transparent),
+  radial-gradient(1.3px 1.3px at 9% 48%,color-mix(in srgb,var(--warm) 65%,#fff),transparent);
+  opacity:.72;animation:ph-twinkle 7s ease-in-out infinite alternate}
+@keyframes ph-twinkle{from{opacity:.42;transform:scale(1)}to{opacity:.88;transform:scale(1.03)}}
+.ph-cgrid{background:
+  linear-gradient(to bottom,transparent 46%,color-mix(in srgb,var(--acc) 16%,transparent) 100%),
+  repeating-linear-gradient(90deg,color-mix(in srgb,var(--acc) 13%,transparent) 0 1px,transparent 1px 36px),
+  repeating-linear-gradient(0deg,color-mix(in srgb,var(--acc) 11%,transparent) 0 1px,transparent 1px 36px);
+  mask-image:radial-gradient(circle at 50% 56%,#000 18%,transparent 82%);-webkit-mask-image:radial-gradient(circle at 50% 56%,#000 18%,transparent 82%);opacity:.55}
+.jv-saver .ph-stars,.jv-saver .ph-cgrid{animation:none;opacity:.35}
+/* Dynamic Island-style Live Status Pill */
+.ph-island-wrap{display:flex;justify-content:center;padding:2px 16px 4px;z-index:3}
+.ph-island{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:30px;padding:4px 14px;border:1px solid color-mix(in srgb,var(--acc) 32%,var(--edge));border-radius:999px;background:rgba(8,8,12,.86);backdrop-filter:blur(16px);color:var(--text);font:500 12px/1 var(--hud-font,"Geist Variable",sans-serif);letter-spacing:.04em;box-shadow:0 6px 24px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.12);transition:padding .28s var(--spring),border-color .25s,background .25s,box-shadow .25s}
+.ph-island-listening,.ph-island-speaking,.ph-island-thinking,.ph-island.toast{padding:6px 18px;border-color:color-mix(in srgb,var(--acc) 80%,#fff);box-shadow:0 6px 28px color-mix(in srgb,var(--acc) 35%,transparent),inset 0 1px 0 rgba(255,255,255,.2)}
+.ph-isl-dot{width:7px;height:7px;border-radius:50%;background:var(--acc);box-shadow:0 0 8px var(--acc)}
+.ph-isl-dot.on{background:#4be08a;box-shadow:0 0 8px #4be08a}
+.ph-isl-txt{white-space:nowrap}
+.ph-isl-stop{display:grid;place-items:center;width:18px;height:18px;border-radius:50%;background:rgba(255,255,255,.14);color:#fff}
+.ph-isl-bars{display:inline-flex;align-items:center;gap:2.5px;height:13px}
+.ph-isl-bars i{width:2.5px;height:100%;border-radius:2px;background:var(--acc);transform:scaleY(.3);animation:ph-bar .55s ease-in-out infinite alternate}
+.ph-isl-bars.warm i{background:var(--warm)}
+.ph-isl-bars i:nth-child(2){animation-delay:-.35s}.ph-isl-bars i:nth-child(3){animation-delay:-.18s}.ph-isl-bars i:nth-child(4){animation-delay:-.48s}
+.ph-isl-spin{width:11px;height:11px;border-radius:50%;border:2px solid rgba(255,255,255,.2);border-top-color:var(--warm);animation:jv-rot .8s linear infinite}
+/* Tactical HUD Telemetry Corners */
+.ph-tac{position:absolute!important;inset:max(env(safe-area-inset-top),34px) 10px max(env(safe-area-inset-bottom),150px);z-index:0;pointer-events:none}
+.ph-brk{position:absolute;display:flex;flex-direction:column;gap:1px;padding:4px 7px;font:500 9.5px/1.2 "JetBrains Mono Variable",ui-monospace,monospace;letter-spacing:.1em;color:color-mix(in srgb,var(--text) 72%,transparent);opacity:.78}
+.ph-brk b{font-weight:600;color:color-mix(in srgb,var(--warm) 70%,var(--text))}
+.ph-brk i{font-style:normal}
+.ph-brk::before{content:"";position:absolute;width:10px;height:10px;border-color:color-mix(in srgb,var(--acc) 75%,transparent);border-style:solid;border-width:0}
+.ph-brk-tl{top:2px;left:2px;text-align:left}.ph-brk-tl::before{top:0;left:0;border-top-width:1.5px;border-left-width:1.5px}
+.ph-brk-tr{top:2px;right:2px;text-align:right}.ph-brk-tr::before{top:0;right:0;border-top-width:1.5px;border-right-width:1.5px}
+.ph-brk-bl{bottom:2px;left:2px;text-align:left}.ph-brk-bl::before{bottom:0;left:0;border-bottom-width:1.5px;border-left-width:1.5px}
+.ph-brk-br{bottom:2px;right:2px;text-align:right}.ph-brk-br::before{bottom:0;right:0;border-bottom-width:1.5px;border-right-width:1.5px}
+/* Holographic Rich Answer Card */
+.ph-say-rich{width:100%;padding:4px 14px 12px;text-align:left;align-items:stretch}
+.ph-say-rich .ph-state{text-align:center}
+.ph-rcard{display:flex;flex-direction:column;width:100%;max-height:34dvh;border:1px solid color-mix(in srgb,var(--acc) 45%,var(--edge));border-radius:22px;background:color-mix(in srgb,var(--glass) 92%,rgba(0,0,0,.35));backdrop-filter:blur(18px);box-shadow:0 12px 34px rgba(0,0,0,.4),inset 0 1px 0 rgba(255,255,255,.12);overflow:hidden;animation:ph-up .35s var(--spring)}
+.ph-rcard-in{max-height:none;border-radius:16px;background:rgba(255,255,255,.04);backdrop-filter:none;box-shadow:none}
+.ph-rcard-body{flex:1;min-height:0;overflow-y:auto;padding:14px 16px;display:flex;flex-direction:column;gap:8px;font-size:calc(15px * var(--text-scale,1));line-height:1.5;color:var(--text)}
+.ph-rp{margin:0;overflow-wrap:anywhere}
+.ph-rh{margin:2px 0 0;font-weight:600;color:color-mix(in srgb,var(--warm) 55%,var(--text));letter-spacing:-.01em}
+.ph-rh-1{font-size:1.12em}.ph-rh-2{font-size:1.05em}.ph-rh-3{font-size:1em}
+.ph-rlist{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:4px}
+.ph-ic{padding:1px 6px;border-radius:6px;background:rgba(255,255,255,.1);font:500 .88em "JetBrains Mono Variable",ui-monospace,monospace;color:color-mix(in srgb,var(--warm) 70%,#fff)}
+.ph-code{border:1px solid var(--edge);border-radius:12px;background:rgba(4,5,10,.82);overflow:hidden}
+.ph-code-head{display:flex;align-items:center;justify-content:space-between;padding:6px 10px;border-bottom:1px solid rgba(255,255,255,.08);font:500 11px "JetBrains Mono Variable",ui-monospace,monospace;color:var(--muted);text-transform:uppercase}
+.ph-code-head button{display:inline-flex;align-items:center;gap:4px;border:0;border-radius:8px;padding:3px 8px;background:rgba(255,255,255,.09);color:var(--text);font:500 11px var(--hud-font,"Geist Variable",sans-serif)}
+.ph-code pre{margin:0;padding:10px 12px;overflow-x:auto;font:400 12.5px/1.48 "JetBrains Mono Variable",ui-monospace,monospace;color:#f4f7ff}
+.ph-rtbl-wrap{overflow-x:auto;border:1px solid var(--edge);border-radius:12px}
+.ph-rtbl{width:100%;border-collapse:collapse;font-size:13px}
+.ph-rtbl th,.ph-rtbl td{padding:7px 10px;border-bottom:1px solid rgba(255,255,255,.08);text-align:left}
+.ph-rtbl th{background:rgba(255,255,255,.07);font-weight:600;color:var(--text)}
+.ph-rtbl tr:last-child td{border-bottom:0}
+.ph-rcard-acts{display:flex;gap:6px;padding:8px 12px;border-top:1px solid rgba(255,255,255,.08);background:rgba(0,0,0,.22);overflow-x:auto;scrollbar-width:none}
+.ph-rcard-acts button{flex:none;display:inline-flex;align-items:center;gap:5px;height:32px;padding:0 12px;border:1px solid var(--edge);border-radius:16px;background:rgba(255,255,255,.07);color:var(--text);font:500 12px var(--hud-font,"Geist Variable",sans-serif)}
+@media (max-height:640px){.ph-ideas,.ph-tac{display:none}.ph-l{font-size:24px}} /* the keyboard is open */
+@media (orientation:landscape) and (max-height:520px){.ph-core{width:min(38vw,42dvh)}.ph-ideas,.ph-tac{display:none}.ph-l{font-size:24px}}
 @media (prefers-reduced-motion:reduce){.ph *,.ph *::before,.ph *::after{animation:none!important}.ph-wait{background:none;color:var(--text)}}
 `;

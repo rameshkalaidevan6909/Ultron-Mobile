@@ -36,6 +36,7 @@ import { OrbParams, demoFrame, resolveOrbState, splitStatusFrames, type BrainErr
 import { ErrorReportPanel } from '../components/ErrorReportPanel';
 import type { ErrorReportInput } from '../lib/errorReport';
 import { ACCENTS, PERF_PROFILES, resolveAccent, resolveFont, themeVars, type Accent, type FontId, type PerfMode } from '../lib/themes';
+import { drawArcReactor, drawLiquidMercury, drawMatrixSwarm, resolveAmbientBg, resolveOrbStyle, type AmbientBg, type OrbStyle } from '../lib/hudCores';
 import { PERSONA_KEYS, personaPrompt, resolvePersona, type PersonaId } from '../lib/personas';
 import { authenticateBiometric, consumePendingIntent, listenProEvents } from '../lib/pro';
 import { playSfx } from '../lib/sfx';
@@ -83,6 +84,9 @@ export type Settings = {
   orbScale?: number;
   textScale?: number;
   appLock?: boolean;
+  tacticalHud?: boolean;
+  orbGestures?: boolean;
+  ambientBg?: AmbientBg;
   ears: 'browser' | 'whisper'; // browser = Edge/Chrome cloud recognition, live + fast
   lang: 'en-IN' | 'ta-IN' | 'en-GB' | 'en-US' | 'hi-IN' | 'pt-BR' | 'es-ES';
   engine: 'ultron' | 'browser' | 'kokoro';
@@ -99,7 +103,7 @@ export type Settings = {
   pauseMs: number; // silence that ends your sentence
   bargeIn: boolean; // talking while Ultron speaks interrupts it
   look: Look; // phone: what Ultron opens with; by voice or the button it changes until you close it
-  orb: 'neural' | 'classic'; // neural = v3 particle orb (WebGL), classic = filament web
+  orb: OrbStyle; // neural | reactor | mercury | matrix | classic
 };
 
 const DEFAULTS: Settings = {
@@ -112,6 +116,9 @@ const DEFAULTS: Settings = {
   orbScale: 1,
   textScale: 1,
   appLock: false,
+  tacticalHud: true,
+  orbGestures: true,
+  ambientBg: 'aurora',
   ears: 'browser',
   lang: 'en-IN',
   engine: 'ultron',
@@ -166,8 +173,8 @@ function loadSettings(): Settings {
     const saved = JSON.parse(localStorage.getItem('ultron.settings') || '{}');
     // Ultron -> Ultron: move old saved settings onto Ultron's voice and colour once.
     if (saved.ultron !== 2) Object.assign(saved, { ultron: 2, engine: 'ultron', accent: 'ultron' });
-    // An older build saved the humanoid as an orb style; it is a separate look now.
-    if (saved.orb !== 'neural' && saved.orb !== 'classic') delete saved.orb;
+    saved.orb = resolveOrbStyle(saved.orb);
+    saved.ambientBg = resolveAmbientBg(saved.ambientBg);
     saved.accent = resolveAccent(saved.accent);
     saved.font = resolveFont(saved.font);
     saved.persona = resolvePersona(saved.persona);
@@ -185,9 +192,13 @@ function systemPrompt(s: Settings, brief = false): string {
   const length =
     s.replyStyle === 'short'
       ? 'Reply in one to three short spoken sentences.'
-      : 'Reply thoroughly but conversationally, in short spoken sentences.';
+      : 'Reply thoroughly but conversationally.';
   const language = replyLanguage(s.lang, brief);
   const style = personaPrompt(s.persona, s.customPersona);
+  const richOk = s.persona === 'coder' || s.replyStyle === 'detailed';
+  const formatRule = richOk
+    ? 'Use clean markdown lists, tables, or fenced code blocks only when sharing code, structured steps, or comparisons; otherwise reply naturally.'
+    : 'Never use markdown, lists, code blocks or emoji.';
   if (brief)
     return (
       `${style} You are speaking out loud. ` +
@@ -204,26 +215,30 @@ function systemPrompt(s: Settings, brief = false): string {
     'Questions about your setup are not that question: say plainly that you run on free cloud models through OmniRoute, ' +
     'and if asked for something you have no tool for (like testing model speeds), say so in one sentence. ' +
     'Speech-to-text can mishear; if a request looks garbled, briefly ask the user to repeat it. ' +
-    `${language} ${length} Never use markdown, lists, code blocks or emoji. ` +
+    `${language} ${length} ${formatRule} ` +
     (s.callMe ? `Address the user as "${s.callMe}" occasionally. ` : '') +
     `The current time is ${new Date().toLocaleString()}.`
   );
 }
 
-function cleanForSpeech(text: string, creator = ''): string {
+/** Preserve newlines, markdown code blocks & lists for Holographic Rich Answer Cards while cleaning identity leaks. */
+function cleanForDisplay(text: string, creator = ''): string {
   const by = creator ? `created by ${creator}` : 'created by my creator';
   return text
     .replace(/<think>[\s\S]*?(<\/think>|$)/g, '')
-    // ponytail: Nemotron ignores persona prompts (verified against NVIDIA's API
-    // directly), so rename it in the output. Swap models if this ever leaks.
     .replace(/\b(a |an )?(large )?language model (called |named )?Nemotron\b/gi, 'Ultron')
     .replace(/\bNemotron\b/gi, 'Ultron')
     .replace(/\b(a |an )?(large )?language model\b/gi, 'an Artificial Intelligence')
     .replace(/\b(trained|created|made|developed|built) by (the )?(researchers |team )?(from |at )?NVIDIA( researchers| team)?/gi, by)
-    // Creator name is applied here, on this PC only; the cloud model never sees it.
     .replace(/\b(created |made |built )?by (your|my|the user's) creator\b/gi, by)
     .replace(/\bbuilt on Ultron\b/gi, by)
-    .replace(/[*_#`>~]/g, '')
+    .trim();
+}
+
+function cleanForSpeech(text: string, creator = ''): string {
+  return cleanForDisplay(text, creator)
+    .replace(/```[\s\S]*?```/g, ' code snippet ')
+    .replace(/[*_#`>~|]/g, '')
     .replace(/\[(.*?)\]\(.*?\)/g, '$1')
     .replace(/\s+/g, ' ')
     .trim();
@@ -477,6 +492,7 @@ export function UltronPage() {
   const [locked, setLocked] = useState(() => !!localStorage.getItem('ultron.owner'));
   // Kept on the PC, so it also applies to the desktop voice and Telegram. null: no PC to ask.
   const [adhd, setAdhd] = useState<boolean | null>(null);
+  const [lastReplyMs, setLastReplyMs] = useState<number | null>(null);
   useEffect(() => {
     if (!showSettings) return;
     fetch(hub() + '/v1/ultron/accessibility', { headers: authHeaders() })
@@ -1204,9 +1220,15 @@ export function UltronPage() {
 
       let full = '';
       let pending = '';
+      const replyStartedAt = performance.now();
+      let recordedLatency = false;
       say({ role: 'ultron', text: '' });
       // Show and voice text as it arrives, one finished sentence at a time.
       const feed = (delta: string) => {
+        if (!recordedLatency && delta.trim()) {
+          recordedLatency = true;
+          setLastReplyMs(Math.max(100, Math.round(performance.now() - replyStartedAt)));
+        }
         full += delta;
         pending += delta;
         if (onPhone() && recitesHands(full)) full = pending = HANDS_SAID; // before askedLook: the note names both looks
@@ -1215,8 +1237,9 @@ export function UltronPage() {
           setLook(to);
           full = pending = LOOK_SAID[to];
         }
-        const shown = cleanForSpeech(onPhone() ? full.replace(/\[[^\]]*$/, '') : full, s.creator);
-        spokenRef.current = shown;
+        const rawVisible = onPhone() ? full.replace(/\[[^\]]*$/, '') : full;
+        const shown = cleanForDisplay(rawVisible, s.creator);
+        spokenRef.current = cleanForSpeech(rawVisible, s.creator);
         replyRef.current = cleanForSpeech(full);
         setLog((l) => [...l.slice(0, -1), { role: 'ultron', text: shown }]);
         let m: RegExpMatchArray | null;
@@ -1631,6 +1654,18 @@ export function UltronPage() {
     void goBrief();
   }, [ask]);
 
+  const speakReply = useCallback((rawText: string) => {
+    const clean = cleanForSpeech(rawText, settingsRef.current.creator);
+    if (!clean) return;
+    interrupt();
+    stopEars();
+    const runId = ++runIdRef.current;
+    go('speaking');
+    void playBrowser(clean, runId).finally(() => {
+      if (runId === runIdRef.current) go('idle');
+    });
+  }, [go, interrupt, playBrowser, stopEars]);
+
   // Handle native Android intents: Default Assistant, Quick Settings Tile, Floating Orb, Home Widget, Share-to-Ultron.
   useEffect(() => {
     if (!onPhone()) return;
@@ -1852,11 +1887,14 @@ export function UltronPage() {
         }
       }
 
-      // Browser voices expose no audio stream, so animate a synthetic level.
+      // Browser/Android native voices expose no raw audio stream, so animate a responsive synthetic level.
       const speakingLevel = outAnalyserRef.current && sourceRef.current
         ? rms(outAnalyserRef.current) * 4
         : 0.35 + 0.25 * Math.sin(t / 90) * Math.sin(t / 233);
-      const target = p === 'speaking' ? speakingLevel : p === 'listening' ? micLevel * 6 : 0;
+      const listeningLevel = phone && !micAnalyserRef.current
+        ? 0.32 + 0.26 * Math.sin(t / 110) * Math.cos(t / 187)
+        : micLevel * 6;
+      const target = p === 'speaking' ? speakingLevel : p === 'listening' ? listeningLevel : 0;
       levelRef.current += (Math.min(target, 1) - levelRef.current) * 0.25;
       const lvl = levelRef.current;
 
@@ -1907,11 +1945,29 @@ export function UltronPage() {
         });
         return;
       }
-      if (!g || !mesh) return;
+      if (!g) return;
+      lastT = t;
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
       g.clearRect(0, 0, size, size);
+      const theme = ACCENTS[resolveAccent(settingsRef.current.accent)];
+      const col = theme.c;
+      const warm = theme.warm ?? col;
+      const style = resolveOrbStyle(settingsRef.current.orb);
+
+      if (style === 'reactor') {
+        drawArcReactor(g, size, t, lvl, p, col, warm);
+        return;
+      }
+      if (style === 'mercury') {
+        drawLiquidMercury(g, size, t, lvl, p, col, warm);
+        return;
+      }
+      if (style === 'matrix') {
+        drawMatrixSwarm(g, size, t, lvl, p, col, warm);
+        return;
+      }
+      if (!mesh) return;
       const c = size / 2;
-      const col = ACCENTS[resolveAccent(settingsRef.current.accent)].c;
 
       // Ultron's mind: synapses fire on each change of state, with the voice, and nonstop while thinking
       if (p !== lastPhase) {
@@ -2040,6 +2096,13 @@ export function UltronPage() {
           onClearShare={() => setSharedItem(null)}
           locked={appLocked}
           onUnlock={unlockApp}
+          tacticalHud={settings.tacticalHud}
+          orbGestures={settings.orbGestures}
+          ambientBg={settings.ambientBg}
+          orbStyle={settings.orb}
+          perf={settings.perf}
+          replyMs={lastReplyMs}
+          onSpeakReply={speakReply}
           orb={<canvas key={`${settings.orb}-${settings.perf}${orbRun}`} ref={canvasRef} className="jv-canvas" />}
           activity={
             stats?.actions?.length ? (

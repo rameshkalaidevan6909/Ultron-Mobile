@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { ArrowLeft, AudioLines, Check, ChevronRight, CircleHelp, ExternalLink, Heart, KeyRound, MessageSquareText, Monitor, Palette, Shield, type LucideIcon } from 'lucide-react';
 import { cloudNames, errorText, openKeyPage } from '../lib/brain';
+import { AMBIENT_BGS, AMBIENT_BG_KEYS, resolveAmbientBg } from '../lib/hudCores';
 import type { PhoneLink } from '../lib/phone';
 import { PERSONAS, PERSONA_KEYS, resolvePersona } from '../lib/personas';
 import { authenticateBiometric, getFloatingOrbState, isBiometricAvailable, openAssistantSettings, setFloatingOrb } from '../lib/pro';
@@ -47,7 +48,10 @@ const LANGS: Record<Settings['lang'], string> = {
 };
 type LookId = Settings['orb'] | 'humanoid';
 const LOOKS: [LookId, string, string][] = [
-  ['neural', 'Neural orb', 'The reactive particle orb. Adapts to every theme'],
+  ['neural', 'Neural orb', 'The reactive 3D particle orb. Adapts to every theme'],
+  ['reactor', 'Arc Reactor Ring', 'Counter-rotating Stark-style tactical energy rings'],
+  ['mercury', 'Liquid Mercury', 'Morphing liquid-metal plasma sphere with audio ripples'],
+  ['matrix', 'Cyber Matrix', '3D orbital particle constellation with glowing links'],
   ['classic', 'Web orb', 'A glowing neural web. Ultra-light for older phones'],
   ['humanoid', 'Humanoid', 'The hologram, full screen'],
 ];
@@ -55,6 +59,7 @@ const PERFS: PerfMode[] = ['balanced', 'smooth', 'saver'];
 const lookOf = (s: Settings): LookId => (s.look === 'humanoid' ? 'humanoid' : s.orb);
 const HELP: [title: string, text: string, say?: string][] = [
   ['Talk to it', 'Tap the orb and speak in English, Tamil, Tanglish or Hindi, or type below.', 'What’s the weather today?'],
+  ['One-hand Orb gestures', 'Swipe on the orb: Up = Chat & Memory, Left = Camera Vision, Right = Switch Persona, Down = Morning Brief.'],
   ['Quick commands', 'Alarms, timers, flashlight, battery, WhatsApp, Maps routes, brightness, silent/vibrate mode and opening apps work offline.', 'Chennai Central-ku route podu'],
   ['Share to Ultron', 'Tap Share → Ultron Mobile from Chrome, Gallery, or WhatsApp to summarize, translate to Tamil, or analyze images.', 'Summarize this'],
   ['Show it something', 'Tap the camera, point it at a menu, a plant or a page, and ask.', 'Translate this'],
@@ -351,10 +356,23 @@ export function PhoneSettings(p: Props) {
               </label>
               <Card>
                 <Switch name="Sci-Fi Sound FX" now="Futuristic chimes on orb tap, listen and send" on={s.sfx !== false} onFlip={(on) => update({ sfx: on })} />
+                <Switch name="Tactical HUD Telemetry" now="Iron-Man style corner brackets with clock, battery, core FPS and AI latency" on={s.tacticalHud !== false} onFlip={(on) => update({ tacticalHud: on })} />
+                <Switch name="One-Hand Orb Gestures" now="Swipe orb: Up Chat · Left Camera · Right Persona · Down Brief" on={s.orbGestures !== false} onFlip={(on) => update({ orbGestures: on })} />
               </Card>
             </fieldset>
             <fieldset>
-              <legend>Your default look</legend>
+              <legend>Ambient background <output>{AMBIENT_BGS[resolveAmbientBg(s.ambientBg)].label}</output></legend>
+              <Card>
+                {AMBIENT_BG_KEYS.map((bg) => (
+                  <label key={bg} className="ps-row">
+                    <span><b>{AMBIENT_BGS[bg].label}</b><small>{AMBIENT_BGS[bg].desc}</small></span>
+                    <input type="radio" name="ambientBg" checked={resolveAmbientBg(s.ambientBg) === bg} onChange={() => update({ ambientBg: bg })} />
+                  </label>
+                ))}
+              </Card>
+            </fieldset>
+            <fieldset>
+              <legend>Visual Core &amp; Look</legend>
               <Card>
                 {LOOKS.map(([l, name, about]) => (
                   <label key={l} className="ps-row">

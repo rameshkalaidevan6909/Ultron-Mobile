@@ -6,6 +6,17 @@ export type Notes = { version: string; items: [title: string, text: string][] };
 
 export const NOTES: Notes[] = [
   {
+    version: '1.2.0',
+    items: [
+      ['Live Circular Voice Waveform Ring', 'Neon radial equalizer bars dance around the orb in real time as you speak or listen, synced to every theme color.'],
+      ['Dynamic Island Live Status Pill', 'Morphing top status pill displays live listening bars, thinking progress, speaking wave, Pilot/Vision badge, and swipe gesture toasts.'],
+      ['Tactical HUD Telemetry Corners', 'Toggleable Iron-Man style corner brackets with live clock, battery power, active persona, core FPS, and AI latency telemetry.'],
+      ['One-Hand Orb Swipe Gestures', 'Swipe on the orb for instant shortcuts: Up for Chat and Memory, Left for Camera Vision, Right to switch Persona, Down for Morning Brief.'],
+      ['Holographic Rich Answer Cards', 'Long replies, lists, tables, and code blocks render inside frosted glass cards with 1-tap Copy Code, Read Aloud, and Share actions.'],
+      ['3 New Visual Cores and Ambient Backgrounds', 'Choose from Arc Reactor Ring, Liquid Mercury, Cyber Matrix, Neural Orb, Web Orb, or Humanoid — plus Aurora Glow, Deep Starfield, Cyber Horizon, or Pure OLED Black backgrounds.'],
+    ],
+  },
+  {
     version: '1.1.0',
     items: [
       ['Default Android Assistant and Quick Settings Tile', 'Set Ultron Mobile as your phone Digital Assistant and add the Ask Ultron Quick Settings tile to talk from anywhere.'],
