@@ -2,11 +2,14 @@ package com.ultron.phone
 
 import android.Manifest
 import android.app.Activity
+import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.speech.RecognitionListener
+import android.speech.RecognitionService
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
@@ -14,6 +17,7 @@ import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
 import android.util.Base64
 import android.webkit.WebView
+import androidx.core.content.ContextCompat
 import app.tauri.PermissionState
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
@@ -53,26 +57,30 @@ class QrArgs {
 
 /**
  * The phone's own ears and voice for the Ultron HUD (Android's WebView has no
- * Web Speech API). listen: one sentence via SpeechRecognizer. speak: Android
- * TextToSpeech, resolved when the sentence finishes. stop: cut both off.
- * qr: the text of a QR code in one camera picture (Android's web BarcodeDetector
- * needs a Google module many phones lack, and then silently finds nothing).
- * Nothing here talks to the network itself; Android's recognizer may.
+ * Web Speech API).
+ * v1.5.1 Reliability Upgrade:
+ * - Prefers Google's RecognitionService on Samsung/OEM phones where the default service drops or lacks Tamil (ta-IN)
+ * - Enables partial results & live voiceLevel events; delivers captured partial words if onError fires after speech
+ * - Auto-falls back from unsupported language (e.g. ta-IN -> en-IN -> device default) instead of killing the mic
+ * - Rebuilds recognizer cleanly with cooldown on BUSY / CLIENT / AUDIO errors to prevent silent tight-loop lockups
  */
 @TauriPlugin(
     permissions = [Permission(strings = [Manifest.permission.RECORD_AUDIO], alias = "microphone")]
 )
 class VoicePlugin(private val activity: Activity) : Plugin(activity) {
+    private val mainHandler = Handler(Looper.getMainLooper())
     private var recognizer: SpeechRecognizer? = null
     private var pending: Invoke? = null // the listen call still waiting for a sentence
-    private var disconnects = 0 // error 11s in a row, without a sentence in between
+    private var disconnects = 0 // error 11s / busy rebuilds in a row
+    private var langFallbackStep = 0 // 0=requested, 1=en-IN, 2=device default
+    private var lastPartial: String = ""
     private var tts: TextToSpeech? = null
     private var ttsReady = false
-    private val chosen = ConcurrentHashMap<String, Voice>() // looked up once: a phone has hundreds of voices
-    private val broken = ConcurrentHashMap.newKeySet<String>() // voices that failed since the app opened
-    private val sentences = ConcurrentHashMap<String, Pair<SpeakArgs, Voice?>>() // what is being said, in which chosen voice
+    private val chosen = ConcurrentHashMap<String, Voice>()
+    private val broken = ConcurrentHashMap.newKeySet<String>()
+    private val sentences = ConcurrentHashMap<String, Pair<SpeakArgs, Voice?>>()
     @Volatile private var using: Voice? = null
-    @Volatile private var onlineAgain = 0L // no internet: leave the online voices alone until then
+    @Volatile private var onlineAgain = 0L
     private val speaking = ConcurrentHashMap<String, Invoke>()
 
     override fun load(webView: WebView) {
@@ -88,9 +96,13 @@ class VoicePlugin(private val activity: Activity) : Plugin(activity) {
         }
     }
 
+    private fun hasMicPermission(): Boolean =
+        getPermissionState("microphone") == PermissionState.GRANTED ||
+            ContextCompat.checkSelfPermission(activity, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
     @Command
     fun listen(invoke: Invoke) {
-        if (getPermissionState("microphone") != PermissionState.GRANTED) {
+        if (!hasMicPermission()) {
             requestPermissionForAlias("microphone", invoke, "micAnswered")
             return
         }
@@ -99,23 +111,25 @@ class VoicePlugin(private val activity: Activity) : Plugin(activity) {
 
     @PermissionCallback
     private fun micAnswered(invoke: Invoke) {
-        if (getPermissionState("microphone") == PermissionState.GRANTED) startListening(invoke)
-        else invoke.reject("Microphone permission denied")
+        if (hasMicPermission()) startListening(invoke)
+        else invoke.reject("Microphone permission denied — allow Microphone in Android App Settings.")
     }
 
     private fun startListening(invoke: Invoke) {
         val args = invoke.parseArgs(ListenArgs::class.java)
         activity.runOnUiThread {
             if (!SpeechRecognizer.isRecognitionAvailable(activity)) {
-                invoke.reject("This phone has no speech recognizer")
+                invoke.reject("No speech recognition service found on this phone. Install or enable Google Speech Services.")
                 return@runOnUiThread
             }
             if (pending != null) {
-                recognizer?.cancel()
+                runCatching { recognizer?.cancel() }
                 answer(pending, "") // a newer listen replaces it
             }
             pending = invoke
-            begin(invoke, args.lang)
+            lastPartial = ""
+            langFallbackStep = 0
+            begin(invoke, args.lang.ifBlank { "en-IN" })
         }
     }
 
@@ -123,42 +137,142 @@ class VoicePlugin(private val activity: Activity) : Plugin(activity) {
     private fun answer(invoke: Invoke?, text: String) {
         if (invoke == null || pending !== invoke) return
         pending = null
+        lastPartial = ""
         disconnects = 0
+        emitPartial("")
         val out = JSObject()
-        out.put("text", text)
+        out.put("text", text.trim())
         invoke.resolve(out)
     }
 
     private fun fail(invoke: Invoke, error: Int) {
         if (pending !== invoke) return
         pending = null
-        invoke.reject(if (error == SpeechRecognizer.ERROR_SERVER_DISCONNECTED) "Your phone's speech service isn't answering. Tap the core to try again." else "Speech recognizer error $error")
+        lastPartial = ""
+        emitPartial("")
+        val msg = when (error) {
+            SpeechRecognizer.ERROR_SERVER_DISCONNECTED -> "Speech service disconnected. Tap the core to retry."
+            SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Microphone permission is blocked. Enable Microphone in Android Settings."
+            SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Network needed for speech recognition. Check internet and tap the core."
+            SpeechRecognizer.ERROR_AUDIO -> "Microphone is busy in another app. Close other mic apps and tap the core."
+            else -> "Speech recognizer error $error — tap the core to retry."
+        }
+        invoke.reject(msg)
     }
 
-    // One recognizer, reused. Destroying and re-binding it for every sentence makes some
-    // phones' recognition service drop the connection: error 11, ERROR_SERVER_DISCONNECTED.
-    private fun begin(invoke: Invoke, lang: String) {
+    private fun emitPartial(text: String) {
+        runCatching {
+            trigger("voicePartial", JSObject().apply { put("text", text) })
+        }
+    }
+
+    /**
+     * On Samsung & some OEM devices, the default RecognitionService often fails or lacks Tamil.
+     * Prefer Google's Speech RecognitionService component when installed, falling back to default.
+     */
+    private fun createBestRecognizer(): SpeechRecognizer {
+        val services = runCatching {
+            activity.packageManager.queryIntentServices(Intent(RecognitionService.SERVICE_INTERFACE), 0)
+        }.getOrDefault(emptyList())
+
+        val preferredPackages = listOf(
+            "com.google.android.tts",
+            "com.google.android.googlequicksearchbox",
+            "com.google.android.as",
+        )
+        for (pkg in preferredPackages) {
+            val match = services.firstOrNull { it.serviceInfo?.packageName == pkg }
+            if (match?.serviceInfo != null) {
+                val comp = ComponentName(match.serviceInfo.packageName, match.serviceInfo.name)
+                val created = runCatching { SpeechRecognizer.createSpeechRecognizer(activity, comp) }.getOrNull()
+                if (created != null) return created
+            }
+        }
+        return SpeechRecognizer.createSpeechRecognizer(activity)
+    }
+
+    private fun destroyRecognizer() {
+        runCatching { recognizer?.cancel() }
+        runCatching { recognizer?.destroy() }
+        recognizer = null
+    }
+
+    private fun effectiveLang(requested: String): String = when (langFallbackStep) {
+        0 -> requested
+        1 -> if (requested.equals("en-IN", ignoreCase = true)) "en-US" else "en-IN"
+        else -> Locale.getDefault().toLanguageTag().ifBlank { "en-US" }
+    }
+
+    private fun begin(invoke: Invoke, requestedLang: String) {
         if (pending !== invoke) return // stopped or replaced while waiting to retry
-        val r = recognizer ?: SpeechRecognizer.createSpeechRecognizer(activity).also { recognizer = it }
+        lastPartial = ""
+        val r = recognizer ?: createBestRecognizer().also { recognizer = it }
+        val activeLang = effectiveLang(requestedLang)
+
         r.setRecognitionListener(object : RecognitionListener {
             override fun onResults(results: Bundle) {
-                answer(invoke, results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull() ?: "")
-            }
-            override fun onError(error: Int) {
-                // A dropped recognizer may send more errors after its first: those are not about the new one.
                 if (pending !== invoke || recognizer !== r) return
+                val list = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                val text = list?.firstOrNull { !it.isNullOrBlank() } ?: lastPartial
+                answer(invoke, text)
+            }
+
+            override fun onPartialResults(partialResults: Bundle?) {
+                if (pending !== invoke || recognizer !== r) return
+                val partial = partialResults
+                    ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    ?.firstOrNull { !it.isNullOrBlank() }
+                    ?.trim()
+                    .orEmpty()
+                if (partial.isNotEmpty()) {
+                    lastPartial = partial
+                    emitPartial(partial)
+                }
+            }
+
+            override fun onError(error: Int) {
+                if (pending !== invoke || recognizer !== r) return
+                // If user already spoke words before timeout/no-match/client error, NEVER throw them away!
+                if (lastPartial.isNotBlank() && (
+                        error == SpeechRecognizer.ERROR_NO_MATCH ||
+                        error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT ||
+                        error == SpeechRecognizer.ERROR_CLIENT
+                    )
+                ) {
+                    answer(invoke, lastPartial)
+                    return
+                }
+
                 when (error) {
-                    // silence, nothing matched, or cut off by stop: just listen again
-                    SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT,
-                    SpeechRecognizer.ERROR_CLIENT, SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> answer(invoke, "")
-                    // The recognition service went away (seen on an Honor and a Pixel 11, also while
-                    // nobody speaks): start over with a fresh one, a few times, slower each time: a new
-                    // connection made while the old one still closes is dropped with it.
+                    // Normal silence / timeout: short cooldown so Android AudioRecord resets cleanly
+                    SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> {
+                        mainHandler.postDelayed({ answer(invoke, "") }, 220L)
+                    }
+                    // Busy / client / audio lock: destroy & rebuild recognizer with cooldown so we NEVER tight-loop
+                    SpeechRecognizer.ERROR_RECOGNIZER_BUSY, SpeechRecognizer.ERROR_CLIENT, SpeechRecognizer.ERROR_AUDIO -> {
+                        destroyRecognizer()
+                        if (++disconnects <= 4) {
+                            mainHandler.postDelayed({ begin(invoke, requestedLang) }, 380L * disconnects)
+                        } else {
+                            disconnects = 0
+                            mainHandler.postDelayed({ answer(invoke, "") }, 500L)
+                        }
+                    }
+                    // Language pack missing (common for ta-IN on some phones): auto-fallback to en-IN / default
+                    SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED, SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> {
+                        destroyRecognizer()
+                        if (langFallbackStep < 2) {
+                            langFallbackStep++
+                            mainHandler.postDelayed({ begin(invoke, requestedLang) }, 250L)
+                        } else {
+                            fail(invoke, error)
+                        }
+                    }
+                    // Service dropped: rebuild with progressive backoff
                     SpeechRecognizer.ERROR_SERVER_DISCONNECTED -> {
-                        recognizer?.destroy()
-                        recognizer = null
+                        destroyRecognizer()
                         if (++disconnects <= 3) {
-                            Handler(Looper.getMainLooper()).postDelayed({ begin(invoke, lang) }, 1_000L * disconnects)
+                            mainHandler.postDelayed({ begin(invoke, requestedLang) }, 800L * disconnects)
                         } else {
                             disconnects = 0
                             fail(invoke, error)
@@ -167,26 +281,45 @@ class VoicePlugin(private val activity: Activity) : Plugin(activity) {
                     else -> fail(invoke, error)
                 }
             }
-            override fun onReadyForSpeech(params: Bundle?) {}
+
+            override fun onReadyForSpeech(params: Bundle?) {
+                if (pending !== invoke || recognizer !== r) return
+                disconnects = 0
+            }
+
             override fun onBeginningOfSpeech() {}
             override fun onRmsChanged(rmsdB: Float) {}
             override fun onBufferReceived(buffer: ByteArray?) {}
             override fun onEndOfSpeech() {}
-            override fun onPartialResults(partialResults: Bundle?) {}
             override fun onEvent(eventType: Int, params: Bundle?) {}
         })
-        r.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang)
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
-            // Android 13 and newer: words of ours it otherwise hears wrong ("orb mode" became "OB mode")
-            putStringArrayListExtra("android.speech.extra.BIASING_STRINGS", arrayListOf("Ultron", "orb mode", "humanoid mode", "Pilot"))
-        })
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, activeLang)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, activeLang)
+            putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, activity.packageName)
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1800L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1400L)
+            putStringArrayListExtra(
+                "android.speech.extra.BIASING_STRINGS",
+                arrayListOf("Ultron", "Auto Pilot", "orb mode", "humanoid mode", "Pilot", "petrol", "mileage", "video"),
+            )
+        }
+        runCatching { r.startListening(intent) }.onFailure {
+            destroyRecognizer()
+            if (++disconnects <= 2) {
+                mainHandler.postDelayed({ begin(invoke, requestedLang) }, 450L)
+            } else {
+                fail(invoke, SpeechRecognizer.ERROR_CLIENT)
+            }
+        }
     }
 
     /** The voice you chose in Settings. Where the phone has none, its usual one, lowered or raised. */
     private fun choose(t: TextToSpeech, want: Locale, male: Boolean) {
-        // Without that language Android silently keeps the last one: English read by a Hindi voice.
         val locale = if (t.setLanguage(want) >= TextToSpeech.LANG_AVAILABLE) want else Locale.US.also { t.language = it }
         val key = "$locale $male"
         val voice = chosen[key] ?: find(t, locale, male)?.also { if (!it.isNetworkConnectionRequired) chosen[key] = it }
@@ -218,7 +351,7 @@ class VoicePlugin(private val activity: Activity) : Plugin(activity) {
 
     private fun failed(id: String) {
         val (args, voice) = sentences.remove(id) ?: return finish(id)
-        if (voice == null || !speaking.containsKey(id)) return finish(id) // the usual voice failed too, or you stopped it
+        if (voice == null || !speaking.containsKey(id)) return finish(id)
         if (voice.isNetworkConnectionRequired) onlineAgain = System.currentTimeMillis() + 60_000
         else {
             broken.add(voice.name)
@@ -251,8 +384,8 @@ class VoicePlugin(private val activity: Activity) : Plugin(activity) {
     @Command
     fun stop(invoke: Invoke) {
         activity.runOnUiThread {
-            recognizer?.cancel()
-            answer(pending, "") // the page stops waiting too
+            runCatching { recognizer?.cancel() }
+            answer(pending, "")
         }
         tts?.stop()
         speaking.values.forEach { it.resolve() }
@@ -272,13 +405,14 @@ class VoicePlugin(private val activity: Activity) : Plugin(activity) {
         out.put("text", try {
             QRCodeReader().decode(BinaryBitmap(HybridBinarizer(picture))).text
         } catch (_: ReaderException) {
-            "" // no code in this picture
+            ""
         })
         invoke.resolve(out)
     }
 
+    @Deprecated("Deprecated in Tauri")
     override fun onDestroy() {
-        recognizer?.destroy()
+        destroyRecognizer()
         tts?.shutdown()
         super.onDestroy()
     }

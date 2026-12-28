@@ -3,7 +3,7 @@ import type React from 'react';
 import { useNavigate } from 'react-router';
 import { ChevronDown, Crosshair, Eye, History, LayoutGrid, Mic, MicOff, Send, Settings2, Square, X } from 'lucide-react';
 import { authHeaders, fetchUltronDiagnostics, synthesizeSpeech, transcribeAudio } from '../lib/api';
-import { cameraCommand, checkLink, fetchHistory, hub, isSynced, listenOnce, loadLink, logTurn, LOOK_SAID, askedLook, lookCommand, onPhone, saveLink, shownLook, speakNative, stopNative, type Cam, type PhoneLink } from '../lib/phone';
+import { cameraCommand, checkLink, fetchHistory, hub, isSynced, listenOnce, listenVoicePartial, loadLink, logTurn, LOOK_SAID, askedLook, lookCommand, onPhone, saveLink, shownLook, speakNative, stopNative, type Cam, type PhoneLink } from '../lib/phone';
 import { drawSphere, fire, makeMesh } from '../lib/neuralSphere';
 import { isHindi, isTamil, replyIn, replyLanguage } from '../lib/language';
 import { isBargeIn, isPastEcho, shouldBargeIn, STOP_WORDS } from '../lib/echo';
@@ -47,10 +47,12 @@ import {
   parseMediaPlayerIntent,
   ultronMedia,
 } from '../lib/mediaPlayer';
+import { addFuelEntry, formatFuelSummarySpeech, loadFuelState, parseFuelIntent } from '../lib/fuelTracker';
 import { PERSONA_KEYS, personaPrompt, resolvePersona, type PersonaId } from '../lib/personas';
 import {
   authenticateBiometric,
   consumePendingIntent,
+  launchBikeHud,
   listenProEvents,
   scanLocalMedia,
   searchOnlineVideos,
@@ -976,12 +978,15 @@ export function UltronPage() {
     if (onPhone()) {
       // Android: the phone's recognizer, one sentence at a time, while the mic is on.
       if (!phoneEarsRef.current) return go('idle');
+      setHeardLive('');
       go('listening');
       void listenOnce(settingsRef.current.lang).then(
         (said) => {
+          setHeardLive('');
           if (!phoneEarsRef.current || phaseRef.current !== 'listening') return;
           if (!said) return resumeRef.current();
-          // The phone's recognizer gives no audio to check: refused while a yes is pending (#81).
+          if (!isSynced()) return heardRef.current(said);
+          // Linked PC: check owner voice while a yes is pending (#81).
           void checkNoAudio().then((v) => {
             if (v.owner) return heardRef.current(said);
             setLog((l) => [...l, { role: 'system', text: ignoredNote(said, v) }]);
@@ -989,6 +994,7 @@ export function UltronPage() {
           });
         },
         (e) => {
+          setHeardLive('');
           phoneEarsRef.current = false;
           go('idle');
           setLog((l) => [...l, { role: 'system', text: `Microphone: ${(e as Error)?.message ?? e}` }]);
@@ -1108,8 +1114,9 @@ export function UltronPage() {
         if (apIntent.type === 'on') {
           const st = await pilotState();
           update({ autoPilot: true });
+          phoneEarsRef.current = true;
           const msg = st === 'ready'
-            ? 'Auto-Pilot enabled. Give me any multi-step app task and I will drive your screen automatically.'
+            ? 'Auto-Pilot enabled. Listening for your commands.'
             : 'Auto-Pilot switched on. Enable Ultron Pilot in Android Accessibility once so I can tap for you.';
           if (st !== 'ready') setSheet('autopilot');
           say({ role: 'ultron', text: msg });
@@ -1144,6 +1151,40 @@ export function UltronPage() {
         }
         if (apIntent.type === 'run') {
           forcedMission = apIntent.task;
+        }
+      }
+      const fuelIntent = onPhone() && !sharedImage && !forcedMission ? parseFuelIntent(text) : null;
+      if (fuelIntent) {
+        let replyText = '';
+        if (fuelIntent.type === 'bikeHud') {
+          const bike = loadFuelState();
+          const accentHex = ACCENTS[resolveAccent(settingsRef.current.accent)].c;
+          void launchBikeHud(bike.bikeName, accentHex);
+          setSheet(null);
+          replyText = 'Launching Lock-Screen Bike Speedometer and Tachometer HUD.';
+        } else if (fuelIntent.type === 'open') {
+          setSheet('bike');
+          replyText = 'Opening Bike Petrol and Mileage Tracker.';
+        } else if (fuelIntent.type === 'log') {
+          const { state: nextFuel, entry } = addFuelEntry({
+            litres: fuelIntent.litres,
+            amount: fuelIntent.amount,
+            odometer: fuelIntent.odometer,
+            fullTank: fuelIntent.fullTank,
+          });
+          setSheet('bike');
+          replyText = `Logged ${entry.litres} litres petrol (₹${entry.amount}) for ${nextFuel.bikeName}.${entry.odometer ? ` Odometer ${entry.odometer} km.` : ''}`;
+        } else if (fuelIntent.type === 'summary') {
+          setSheet('bike');
+          replyText = formatFuelSummarySpeech(loadFuelState());
+        }
+        if (replyText) {
+          say({ role: 'ultron', text: replyText });
+          go('speaking');
+          await playBrowser(replyText, runId);
+          if (runId !== runIdRef.current) return;
+          abortRef.current = null;
+          return resume();
         }
       }
       const mediaIntent = onPhone() && !sharedImage && !forcedMission ? parseMediaPlayerIntent(text) : null;
@@ -1863,9 +1904,17 @@ export function UltronPage() {
       if (active) off = u;
       else u();
     });
+    let offPartial: () => void = () => {};
+    void listenVoicePartial((partial) => {
+      if (active && phaseRef.current === 'listening') setHeardLive(partial);
+    }).then((u) => {
+      if (active) offPartial = u;
+      else u();
+    });
     return () => {
       active = false;
       off();
+      offPartial();
     };
   }, [appLocked, resume, runMorningBrief]);
 
@@ -2275,12 +2324,19 @@ export function UltronPage() {
           autoPilot={settings.autoPilot}
           onToggleAutoPilot={(on) => {
             update({ autoPilot: on });
-            if (!on) {
+            if (on) {
+              setSheet(null);
+              if (onPhone()) {
+                phoneEarsRef.current = true;
+                resume();
+              }
+            } else {
               setFlying(false);
               void haltPilot();
               setRunningMission(null);
             }
           }}
+          accentHex={ACCENTS[resolveAccent(settings.accent)].c}
           runningMission={runningMission}
           missionLog={missionLog}
           onLaunchMission={(task) => ask(`auto pilot: ${task}`)}

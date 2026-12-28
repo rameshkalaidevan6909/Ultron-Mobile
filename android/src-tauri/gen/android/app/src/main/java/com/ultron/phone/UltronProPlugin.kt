@@ -89,6 +89,12 @@ class ExternalUrlArgs {
     var url: String = ""
 }
 
+@InvokeArg
+class BikeHudArgs {
+    var accent: String = "#ff2a1f"
+    var bikeName: String = "My Bike"
+}
+
 /**
  * Native Android Pro features plugin:
  * - Floating Mini-Orb overlay (SYSTEM_ALERT_WINDOW)
@@ -561,6 +567,21 @@ class UltronProPlugin(private val activity: Activity) : Plugin(activity) {
             put("action", "install_prompt")
             put("name", "Cloudflare 1.1.1.1 WARP")
         })
+    }
+
+    @Command
+    fun launchbikehud(invoke: Invoke) {
+        val args = invoke.parseArgs(BikeHudArgs::class.java)
+        val ok = runCatching {
+            val intent = Intent(activity, BikeHudActivity::class.java).apply {
+                putExtra(BikeHudActivity.EXTRA_ACCENT, args.accent.ifBlank { "#ff2a1f" })
+                putExtra(BikeHudActivity.EXTRA_BIKE_NAME, args.bikeName.ifBlank { "My Bike" })
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            }
+            activity.startActivity(intent)
+            true
+        }.getOrDefault(false)
+        invoke.resolve(JSObject().apply { put("ok", ok) })
     }
 
     private fun requiredMediaPermissions(): Array<String> =

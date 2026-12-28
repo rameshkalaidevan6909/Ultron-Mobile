@@ -18,6 +18,9 @@
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
     <!-- Auto-VPN Shield: check active Android VPN transport state. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Bike Drive Mode: GPS Speedometer & Tachometer over Lock Screen. -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
 
     <!-- Android 11+ hides other apps: let VoicePlugin find speech services and VPN Guard detect installed VPNs. -->
@@ -97,6 +100,16 @@
                 <data android:mimeType="image/*" />
             </intent-filter>
         </activity>
+
+        <!-- Bike Drive Mode: Lock-Screen Speedometer & Tachometer HUD -->
+        <activity
+            android:name=".BikeHudActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|screenLayout|uiMode"
+            android:theme="@style/Theme.ultron_phone" />
 
         <!-- Floating Mini-Orb overlay service -->
         <service

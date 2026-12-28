@@ -177,6 +177,11 @@ export const launchVpnApp = (): Promise<{ ok: boolean; action: string; name: str
         .then((r) => ({ ok: !!r.ok, action: r.action ?? '', name: r.name ?? '' }), () => ({ ok: false, action: '', name: '' }))
     : Promise.resolve({ ok: false, action: '', name: '' });
 
+export const launchBikeHud = (bikeName = 'My Bike', accent = '#ff2a1f'): Promise<boolean> =>
+  onPhone()
+    ? invoke<{ ok?: boolean }>('plugin:ultronpro|launchbikehud', { bikeName, accent }).then((r) => !!r.ok, () => false)
+    : Promise.resolve(false);
+
 export async function listenProEvents(onReady: () => void): Promise<() => void> {
   if (!onPhone()) return () => undefined;
   try {

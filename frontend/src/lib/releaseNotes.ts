@@ -6,6 +6,14 @@ export type Notes = { version: string; items: [title: string, text: string][] };
 
 export const NOTES: Notes[] = [
   {
+    version: '1.6.0',
+    items: [
+      ['Voice Recognition and Auto-Pilot Mic Fix', 'Fixed microphone not hearing speech on Samsung and Android 14 to 16 devices: prefers Google Speech Services, captures live partial speech words on screen so nothing is lost, auto-falls back unsupported languages, removes offline delay, and automatically starts listening when Auto-Pilot mode is turned on.'],
+      ['Bike Petrol and Mileage Tracker', 'New Bike tab tracks exact petrol litres filled, rupees spent, price per litre, odometer reading, real-world km/L mileage, cost per km, and monthly history — with Tamil, Tanglish, and English voice logging.'],
+      ['Lock-Screen Bike Speedometer and Tachometer HUD', 'Full-screen OLED Speedometer (live GPS km/h) and dual-arc Tachometer (RPM + redline shift flash + Gear indicator + Trip km + Max speed + Demo sweep) that renders right over your Android Lock Screen while riding.'],
+    ],
+  },
+  {
     version: '1.5.0',
     items: [
       ['Ultron Cinema Video and Audio Player', 'Full-screen futuristic media player for all phone videos and audio with swipe Brightness (left), 200 percent Volume Boost (right), swipe Seek, double-tap 10s skip, Lock screen, Aspect Ratios, 0.25x to 3x Speed, SRT and VTT Subtitles, A-B Loop, Sleep Timer, Snapshot, Landscape Rotation, and native Picture-in-Picture.'],

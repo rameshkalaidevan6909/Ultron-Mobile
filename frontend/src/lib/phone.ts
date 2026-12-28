@@ -170,6 +170,20 @@ export async function listenOnce(lang: string): Promise<string> {
   return r?.text ?? '';
 }
 
+/** Subscribe to live partial speech transcripts emitted by VoicePlugin.kt while the user is speaking. */
+export async function listenVoicePartial(onPartial: (text: string) => void): Promise<() => void> {
+  if (!onPhone()) return () => undefined;
+  try {
+    const { addPluginListener } = await import('@tauri-apps/api/core');
+    const handle = await addPluginListener('ultronvoice', 'voicePartial', (payload: { text?: string }) => {
+      onPartial(typeof payload?.text === 'string' ? payload.text : '');
+    });
+    return () => void handle.unregister().catch(() => undefined);
+  } catch {
+    return () => undefined;
+  }
+}
+
 export async function speakNative(text: string, lang: string, male: boolean, rate: number): Promise<void> {
   await invoke('plugin:ultronvoice|speak', { text, lang, male, rate });
 }

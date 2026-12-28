@@ -77,31 +77,37 @@ export function parseAutoPilotIntent(raw: string): AutoPilotIntent | null {
 }
 
 const APP_NAMES =
-  '(?:youtube|whatsapp|instagram|chrome|browser|gmail|maps|google maps|spotify|swiggy|zomato|amazon|flipkart|uber|ola|rapido|telegram|x|twitter|facebook|calculator|clock|calendar|settings|play store|contacts|messages|camera|gallery|notes)';
+  '(?:youtube|whatsapp|instagram|insta|chrome|browser|gmail|maps|google maps|spotify|swiggy|zomato|amazon|flipkart|uber|ola|rapido|gpay|google pay|phonepe|paytm|telegram|x|twitter|facebook|calculator|clock|calendar|settings|play store|contacts|messages|camera|gallery|notes|வாட்ஸ்அப்|யூடியூப்|இன்ஸ்டாகிராம்|குரோம்|மேப்ஸ்)';
 
 /**
- * When Auto-Pilot mode is ON, detects multi-step interactive phone tasks automatically
- * so Ultron drives the phone without the user manually toggling Pilot per prompt.
+ * When Auto-Pilot mode is ON, detects interactive phone tasks automatically (English + Tamil/Tanglish)
+ * so Ultron drives the phone hands-free without the user manually toggling Pilot per prompt.
  * Plain knowledge questions ("what is AI?", "translate this") return false and go to normal AI chat.
  */
 export function looksLikePhoneTask(raw: string): boolean {
   const t = raw.trim();
-  if (t.length < 8) return false;
+  if (t.length < 6) return false;
 
   // Explicit multi-step app workflow: "open X and ...", "go to X and ..."
   if (/\b(?:open|launch|go to)\s+[\p{L}\p{N} .'-]{2,28}\s+(?:and|then)\s+\S+/iu.test(t)) return true;
 
-  // Tanglish multi-step app workflow: "YouTube open panni ...", "WhatsApp-la ... anuppu"
-  if (/\b(?:open panni|thiranthu)\s+\S+/i.test(t)) return true;
-  if (new RegExp(`\\b${APP_NAMES}(?:-?la|-?il| la)\\b.+\\b(?:search|thed|thedu|anuppu|send|play|podu|check|paaru|order|book)\\b`, 'i').test(t)) {
+  // Tanglish & Tamil multi-step app workflows
+  if (/\b(?:open panni|thiranthu|poyi|poi)\s+\S+/i.test(t)) return true;
+  if (/(?:திறந்து|போய்|ஓபன் பண்ணி)\s+\S+/u.test(t)) return true;
+  if (
+    new RegExp(
+      `(?:${APP_NAMES})(?:-?la|-?il| la|ல|ல்|க்கு)?\\b.*(?:search|thed|thedu|anuppu|send|play|podu|check|paaru|order|book|call|message|open|pannu|அனுப்பு|தேடு|போடு|திற|பார்)`,
+      'iu',
+    ).test(t)
+  ) {
     return true;
   }
 
   // Interactive actions inside known apps: "search X on YouTube", "message Mom on WhatsApp", "order pizza on Swiggy"
   if (
     new RegExp(
-      `\\b(?:search|find|play|send|message|reply|order|book|scroll|tap|click|check|post|like|follow)\\b.+\\b(?:on|in|using|via)\\s+${APP_NAMES}\\b`,
-      'i',
+      `\\b(?:search|find|play|send|message|reply|order|book|scroll|tap|click|check|post|like|follow|text)\\b.+\\b(?:on|in|using|via)\\s+${APP_NAMES}\\b`,
+      'iu',
     ).test(t)
   ) {
     return true;
@@ -109,14 +115,16 @@ export function looksLikePhoneTask(raw: string): boolean {
   if (
     new RegExp(
       `\\b(?:on|in)\\s+${APP_NAMES}\\b.+\\b(?:search|find|play|send|message|order|book|scroll|tap|click|check|post|like)\\b`,
-      'i',
+      'iu',
     ).test(t)
   ) {
     return true;
   }
 
-  // Direct UI interaction phrasing: "tap the search bar", "scroll down and open..."
-  if (/^(?:tap|click|scroll|swipe|type)\s+(?:on\s+)?(?:the\s+)?\S+/i.test(t)) return true;
+  // Direct UI interaction phrasing (English + Tamil/Tanglish): "tap the search bar", "scroll down", "go back"
+  if (/^(?:tap|click|scroll|swipe|type|press|go back|go home|back po|scroll pannu|click pannu|tap pannu|கீழே ஸ்க்ரோல்|மேலே ஸ்க்ரோல்|க்ளிக் பண்ணு)\b/iu.test(t)) {
+    return true;
+  }
 
   return false;
 }
