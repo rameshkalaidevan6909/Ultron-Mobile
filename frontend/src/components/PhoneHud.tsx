@@ -11,7 +11,7 @@ import '@fontsource-variable/jetbrains-mono';
 import '@fontsource-variable/playfair-display';
 import '@fontsource-variable/noto-sans-tamil';
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode, type TouchEvent } from 'react';
-import { ArrowUp, BatteryCharging, Brain, Camera, Check, Copy, Crosshair, Disc3, Fingerprint, Flashlight, Fuel, Gauge, GraduationCap, Lock, MessageSquareText, Mic, Newspaper, Orbit, Palette, PersonStanding, Play, Plus, Settings2, Sparkles, Square, Sun, Timer, Trash2, VolumeX, X, Zap } from 'lucide-react';
+import { ArrowUp, BatteryCharging, Brain, Camera, Check, Copy, Crosshair, Disc3, Fingerprint, Flashlight, Fuel, Gauge, GraduationCap, Lock, MessageSquareText, Mic, Newspaper, Orbit, Palette, PersonStanding, Play, Plus, Settings2, ShieldCheck, Sparkles, Square, Sun, Timer, Trash2, VolumeX, X, Zap } from 'lucide-react';
 import { openKeyPage } from '../lib/brain';
 import { loadFuelState } from '../lib/fuelTracker';
 import { detectSwipe, SWIPE_LABELS, type TouchPoint } from '../lib/gestures';
@@ -25,6 +25,7 @@ import { playSfx } from '../lib/sfx';
 import { addMemory, clearMemories, listMemories, removeMemory } from '../lib/skills';
 import { lessons, unlearn, type Lesson } from '../lib/teach';
 import { PERF_PROFILES, type PerfMode } from '../lib/themes';
+import { AccessHub } from './AccessHub';
 import { AutoPilotDeck, type MissionLog } from './AutoPilotDeck';
 import { BikeFuelDeck } from './BikeFuelDeck';
 import { HoloMediaDeck, HoloMiniPlayer, useUltronMedia } from './MediaDeck';
@@ -34,12 +35,12 @@ import { VoiceRing } from './VoiceRing';
 
 /**
  * The phone's face: one living core, one line of large text, one glass dock in thumb
- * reach. Everything else (chat, auto-pilot, media deck, bike fuel, memory vault, activity, the PC's vitals) waits in a bottom sheet.
+ * reach. Everything else (chat, auto-pilot, media deck, bike fuel, access hub, memory vault, activity, the PC's vitals) waits in a bottom sheet.
  * Only the layout lives here: UltronPage keeps the brain, voice and state for PC and phone.
  */
 type Phase = 'idle' | 'listening' | 'thinking' | 'speaking';
 type Line = { role: 'user' | 'ultron' | 'system'; text: string };
-export type Sheet = 'chat' | 'autopilot' | 'media' | 'bike' | 'memory' | 'activity' | 'pc';
+export type Sheet = 'chat' | 'autopilot' | 'media' | 'bike' | 'access' | 'memory' | 'activity' | 'pc';
 export type SharedPayload = { text?: string; image?: string };
 
 const IDEAS = ['Plan my day', 'What’s the weather today?', 'Explain something new to me'];
@@ -548,6 +549,7 @@ export function PhoneHud(p: {
           <button className={mediaSnap.playing ? 'on' : ''} onClick={() => (haptic(10), playSfx('tap', sfxOn), p.onSheet('media'))}><Disc3 size={15} aria-hidden /> Media</button>
           <button onClick={() => (haptic(10), playSfx('tap', sfxOn), p.onSheet('bike'))}><Fuel size={15} aria-hidden /> Bike Fuel</button>
           <button onClick={() => (haptic(12), playSfx('wake', sfxOn), void launchBikeHud(loadFuelState().bikeName, p.accentHex || '#ff2a1f'))}><Gauge size={15} aria-hidden /> Speed HUD</button>
+          <button onClick={() => (haptic(10), playSfx('tap', sfxOn), p.onSheet('access'))}><ShieldCheck size={15} aria-hidden /> All Access</button>
           {p.onMorningBrief && (
             <button onClick={() => (haptic(12), playSfx('wake', sfxOn), p.onMorningBrief?.())}><Sun size={15} aria-hidden /> Brief</button>
           )}
@@ -593,9 +595,9 @@ export function PhoneHud(p: {
           <section className="ph-sheet" role="dialog" aria-label="Chat, auto-pilot, media, memory and activity" onClick={(e) => e.stopPropagation()}>
             <header>
               <div className="ph-tabs" role="tablist">
-                {(['chat', 'autopilot', 'media', 'bike', 'memory', 'activity', 'pc'] as const).map((t) => (
+                {(['chat', 'autopilot', 'media', 'bike', 'access', 'memory', 'activity', 'pc'] as const).map((t) => (
                   <button key={t} role="tab" aria-selected={p.sheet === t} onClick={() => p.onSheet(t)}>
-                    {{ chat: 'Chat', autopilot: 'Pilot', media: 'Media', bike: 'Bike', memory: 'Memory', activity: 'Activity', pc: 'PC' }[t]}
+                    {{ chat: 'Chat', autopilot: 'Pilot', media: 'Media', bike: 'Bike', access: 'Access', memory: 'Memory', activity: 'Activity', pc: 'PC' }[t]}
                   </button>
                 ))}
               </div>
@@ -650,6 +652,7 @@ export function PhoneHud(p: {
               )}
               {p.sheet === 'media' && <HoloMediaDeck sfx={sfxOn} />}
               {p.sheet === 'bike' && <BikeFuelDeck sfx={sfxOn} accent={p.accentHex || '#ff2a1f'} />}
+              {p.sheet === 'access' && <AccessHub sfx={sfxOn} />}
               {p.sheet === 'memory' && <MemoryVault />}
               {p.sheet === 'activity' && p.activity}
               {p.sheet === 'pc' && p.pc}

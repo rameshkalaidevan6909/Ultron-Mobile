@@ -1153,6 +1153,20 @@ export function UltronPage() {
           forcedMission = apIntent.task;
         }
       }
+      if (
+        onPhone() &&
+        !sharedImage &&
+        /(?:all\s+access|grant\s+all\s+permissions?|permissions?\s+(?:open|kudu|hub)|(?:y?ellathukkum|ellathukkum|எல்லாத்துக்கும்)\s*(?:access|ஆக்சஸ்|permission))/i.test(text)
+      ) {
+        setSheet('access');
+        const msg = 'Opening Ultron Master Access Hub — tap Grant All Permissions to enable everything in one tap.';
+        say({ role: 'ultron', text: msg });
+        go('speaking');
+        await playBrowser(msg, runId);
+        if (runId !== runIdRef.current) return;
+        abortRef.current = null;
+        return resume();
+      }
       const fuelIntent = onPhone() && !sharedImage && !forcedMission ? parseFuelIntent(text) : null;
       if (fuelIntent) {
         let replyText = '';

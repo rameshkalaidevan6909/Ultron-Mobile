@@ -6,6 +6,12 @@ export type Notes = { version: string; items: [title: string, text: string][] };
 
 export const NOTES: Notes[] = [
   {
+    version: '1.6.1',
+    items: [
+      ['1-Tap Master Access Hub', 'New Access tab and All Access quick button check all 12 Android permissions live, request Mic, Camera, GPS Location, Videos, Audio, Contacts, Calls, and Notifications in one batch, and provide 1-tap guided deep links to Accessibility, Floating Orb Overlay, Unrestricted Battery, OTA Install, Media Sync, and Default Assistant.'],
+    ],
+  },
+  {
     version: '1.6.0',
     items: [
       ['Voice Recognition and Auto-Pilot Mic Fix', 'Fixed microphone not hearing speech on Samsung and Android 14 to 16 devices: prefers Google Speech Services, captures live partial speech words on screen so nothing is lost, auto-falls back unsupported languages, removes offline delay, and automatically starts listening when Auto-Pilot mode is turned on.'],

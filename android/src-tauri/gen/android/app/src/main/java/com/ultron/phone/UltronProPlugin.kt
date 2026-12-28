@@ -18,6 +18,7 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
 import android.provider.MediaStore
 import android.provider.Settings
 import android.util.Base64
@@ -95,6 +96,11 @@ class BikeHudArgs {
     var bikeName: String = "My Bike"
 }
 
+@InvokeArg
+class OpenAccessArgs {
+    var target: String = "appinfo"
+}
+
 /**
  * Native Android Pro features plugin:
  * - Floating Mini-Orb overlay (SYSTEM_ALERT_WINDOW)
@@ -104,12 +110,14 @@ class BikeHudArgs {
  * - Native System Media Player Bridge (Spotify, YouTube Music, local media keys, volume & album art)
  * - VLC Media Player Bridge (MediaStore Video/Audio scanner, HTTP 206 streaming, online video search,
  *   screen brightness gesture, immersive landscape rotation, keep screen awake, and native PiP)
+ * - All-Access Permissions Hub (1-tap batch runtime permission prompt + direct Android special access deep links)
  */
 @TauriPlugin
 class UltronProPlugin(private val activity: Activity) : Plugin(activity) {
 
     companion object {
         const val REQ_MEDIA_PERM = 4401
+        const val REQ_ALL_PERM = 4402
     }
 
     private val audio get() = activity.getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -581,6 +589,109 @@ class UltronProPlugin(private val activity: Activity) : Plugin(activity) {
             activity.startActivity(intent)
             true
         }.getOrDefault(false)
+        invoke.resolve(JSObject().apply { put("ok", ok) })
+    }
+
+    private fun allRuntimePermissions(): Array<String> {
+        val list = mutableListOf(
+            Manifest.permission.RECORD_AUDIO,
+            Manifest.permission.CAMERA,
+            Manifest.permission.ACCESS_FINE_LOCATION,
+            Manifest.permission.ACCESS_COARSE_LOCATION,
+            Manifest.permission.READ_CONTACTS,
+            Manifest.permission.CALL_PHONE,
+        )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            list.add(Manifest.permission.READ_MEDIA_VIDEO)
+            list.add(Manifest.permission.READ_MEDIA_AUDIO)
+            list.add(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            list.add(Manifest.permission.READ_EXTERNAL_STORAGE)
+        }
+        return list.toTypedArray()
+    }
+
+    private fun isGranted(perm: String): Boolean =
+        ContextCompat.checkSelfPermission(activity, perm) == PackageManager.PERMISSION_GRANTED
+
+    private fun isAccessibilityEnabled(): Boolean {
+        val enabled = Settings.Secure.getString(activity.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
+        return enabled.contains(activity.packageName, ignoreCase = true)
+    }
+
+    private fun isBatteryUnrestricted(): Boolean = runCatching {
+        val pm = activity.getSystemService(Context.POWER_SERVICE) as PowerManager
+        pm.isIgnoringBatteryOptimizations(activity.packageName)
+    }.getOrDefault(false)
+
+    private fun canInstallPackages(): Boolean = runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) activity.packageManager.canRequestPackageInstalls()
+        else true
+    }.getOrDefault(false)
+
+    @Command
+    fun accessstatus(invoke: Invoke) {
+        val notifPerm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) isGranted(Manifest.permission.POST_NOTIFICATIONS) else true
+        val out = JSObject().apply {
+            put("mic", isGranted(Manifest.permission.RECORD_AUDIO))
+            put("camera", isGranted(Manifest.permission.CAMERA))
+            put("location", isGranted(Manifest.permission.ACCESS_FINE_LOCATION) || isGranted(Manifest.permission.ACCESS_COARSE_LOCATION))
+            put("media", hasMediaPermissions())
+            put("contacts", isGranted(Manifest.permission.READ_CONTACTS))
+            put("phone", isGranted(Manifest.permission.CALL_PHONE))
+            put("notifications", notifPerm)
+            put("overlay", Settings.canDrawOverlays(activity))
+            put("accessibility", isAccessibilityEnabled())
+            put("battery", isBatteryUnrestricted())
+            put("notifListener", hasNotificationAccess())
+            put("installApks", canInstallPackages())
+        }
+        invoke.resolve(out)
+    }
+
+    @Command
+    fun requestallruntime(invoke: Invoke) {
+        val missing = allRuntimePermissions().filter { !isGranted(it) }
+        if (missing.isNotEmpty()) {
+            activity.runOnUiThread {
+                runCatching {
+                    ActivityCompat.requestPermissions(activity, missing.toTypedArray(), REQ_ALL_PERM)
+                }
+            }
+        }
+        invoke.resolve(JSObject().apply {
+            put("requested", missing.size)
+            put("allGranted", missing.isEmpty())
+        })
+    }
+
+    @Command
+    fun openaccess(invoke: Invoke) {
+        val args = invoke.parseArgs(OpenAccessArgs::class.java)
+        val pkgUri = Uri.parse("package:${activity.packageName}")
+        val ok = runCatching {
+            val intent = when (args.target.lowercase()) {
+                "accessibility" -> Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                "overlay" -> Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, pkgUri)
+                "battery" -> Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, pkgUri)
+                "notiflistener" -> Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+                "install" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, pkgUri)
+                } else {
+                    Intent(Settings.ACTION_SECURITY_SETTINGS)
+                }
+                "assistant" -> Intent(Settings.ACTION_VOICE_INPUT_SETTINGS)
+                "vpn" -> Intent(Settings.ACTION_VPN_SETTINGS)
+                else -> Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri)
+            }.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            activity.startActivity(intent)
+            true
+        }.getOrElse {
+            runCatching {
+                activity.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                true
+            }.getOrDefault(false)
+        }
         invoke.resolve(JSObject().apply { put("ok", ok) })
     }
 

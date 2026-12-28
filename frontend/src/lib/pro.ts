@@ -182,6 +182,62 @@ export const launchBikeHud = (bikeName = 'My Bike', accent = '#ff2a1f'): Promise
     ? invoke<{ ok?: boolean }>('plugin:ultronpro|launchbikehud', { bikeName, accent }).then((r) => !!r.ok, () => false)
     : Promise.resolve(false);
 
+export type AccessStatus = {
+  mic: boolean;
+  camera: boolean;
+  location: boolean;
+  media: boolean;
+  contacts: boolean;
+  phone: boolean;
+  notifications: boolean;
+  overlay: boolean;
+  accessibility: boolean;
+  battery: boolean;
+  notifListener: boolean;
+  installApks: boolean;
+};
+
+const EMPTY_ACCESS: AccessStatus = {
+  mic: false,
+  camera: false,
+  location: false,
+  media: false,
+  contacts: false,
+  phone: false,
+  notifications: false,
+  overlay: false,
+  accessibility: false,
+  battery: false,
+  notifListener: false,
+  installApks: false,
+};
+
+export const getAccessStatus = (): Promise<AccessStatus> =>
+  onPhone()
+    ? invoke<AccessStatus>('plugin:ultronpro|accessstatus').catch(() => ({ ...EMPTY_ACCESS }))
+    : Promise.resolve({ ...EMPTY_ACCESS });
+
+export const requestAllRuntimePermissions = (): Promise<{ requested: number; allGranted: boolean }> =>
+  onPhone()
+    ? invoke<{ requested?: number; allGranted?: boolean }>('plugin:ultronpro|requestallruntime')
+        .then((r) => ({ requested: r.requested ?? 0, allGranted: !!r.allGranted }), () => ({ requested: 0, allGranted: false }))
+    : Promise.resolve({ requested: 0, allGranted: true });
+
+export type AccessTarget =
+  | 'accessibility'
+  | 'overlay'
+  | 'battery'
+  | 'notiflistener'
+  | 'install'
+  | 'assistant'
+  | 'vpn'
+  | 'appinfo';
+
+export const openAccessSetting = (target: AccessTarget): Promise<boolean> =>
+  onPhone()
+    ? invoke<{ ok?: boolean }>('plugin:ultronpro|openaccess', { target }).then((r) => !!r.ok, () => false)
+    : Promise.resolve(false);
+
 export async function listenProEvents(onReady: () => void): Promise<() => void> {
   if (!onPhone()) return () => undefined;
   try {

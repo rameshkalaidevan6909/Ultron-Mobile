@@ -21,7 +21,13 @@
     <!-- Bike Drive Mode: GPS Speedometer & Tachometer over Lock Screen. -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- All-Access Pro permissions: Notifications, Contacts, Direct Calls, Unrestricted Battery for Floating Orb & Auto-Pilot. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <uses-permission android:name="android.permission.CALL_PHONE" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
+    <uses-feature android:name="android.hardware.telephony" android:required="false" />
 
     <!-- Android 11+ hides other apps: let VoicePlugin find speech services and VPN Guard detect installed VPNs. -->
     <queries>

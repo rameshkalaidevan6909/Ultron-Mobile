@@ -41,6 +41,7 @@ class MainActivity : TauriActivity() {
   override fun onResume() {
     super.onResume()
     UltronBridge.appForeground = true
+    UltronBridge.notifyEvent()
   }
 
   override fun onPause() {
@@ -56,7 +57,7 @@ class MainActivity : TauriActivity() {
 
   override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
     super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-    if (requestCode == UltronProPlugin.REQ_MEDIA_PERM) {
+    if (requestCode == UltronProPlugin.REQ_MEDIA_PERM || requestCode == UltronProPlugin.REQ_ALL_PERM) {
       UltronBridge.notifyEvent()
     }
   }
