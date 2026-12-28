@@ -1851,11 +1851,8 @@ export function UltronPage() {
       )}
       <style>{CSS}</style>
       <div className="jv-grid" aria-hidden />
-      {/* Credit on every launch and in every screen recording */}
       <div className="jv-splash" aria-hidden>
         <div className="jv-brand">U·L·T·R·O·N</div>
-        <div className="jv-sub">Open Ultron · by Nitish</div>
-        <div className="jv-sub jv-url">{REPO}</div>
       </div>
 
       {onPhone() ? (
