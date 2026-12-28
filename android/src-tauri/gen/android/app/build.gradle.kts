@@ -75,6 +75,7 @@ dependencies {
     implementation("androidx.activity:activity-ktx:1.10.1")
     implementation("com.google.android.material:material:1.12.0")
     implementation("androidx.lifecycle:lifecycle-process:2.10.0")
+    implementation("androidx.biometric:biometric:1.1.0")
     implementation("com.google.zxing:core:3.5.3") // reads the PC's link code
     // Gemma on the phone. 0.17+ needs a newer Kotlin than this project has.
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.21.0")

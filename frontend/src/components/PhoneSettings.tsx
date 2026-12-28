@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { ArrowLeft, AudioLines, Check, ChevronRight, CircleHelp, ExternalLink, Heart, KeyRound, MessageSquareText, Monitor, Palette, type LucideIcon } from 'lucide-react';
+import { ArrowLeft, AudioLines, Check, ChevronRight, CircleHelp, ExternalLink, Heart, KeyRound, MessageSquareText, Monitor, Palette, Shield, type LucideIcon } from 'lucide-react';
 import { cloudNames, errorText, openKeyPage } from '../lib/brain';
 import type { PhoneLink } from '../lib/phone';
+import { PERSONAS, PERSONA_KEYS, resolvePersona } from '../lib/personas';
+import { authenticateBiometric, getFloatingOrbState, isBiometricAvailable, openAssistantSettings, setFloatingOrb } from '../lib/pro';
 import { NOTES, type Notes } from '../lib/releaseNotes';
 import type { License } from '../lib/license';
 import { FONTS, FONT_KEYS, PERF_PROFILES, resolveFont, type PerfMode, type ThemeDef } from '../lib/themes';
@@ -14,7 +16,7 @@ import { UpdateRow, type UpdateState } from './PhoneUpdate';
  * Settings on the phone, laid out like Android's own: a short menu with the current value under
  * each name, every topic on its own page, and "About and help" last. The PC keeps its drawer.
  */
-export type SettingsPage = 'menu' | 'ai' | 'gemma' | 'other' | 'pc' | 'voice' | 'talk' | 'look' | 'support' | 'about' | 'help' | 'notes';
+export type SettingsPage = 'menu' | 'ai' | 'gemma' | 'other' | 'pc' | 'voice' | 'talk' | 'look' | 'pro' | 'support' | 'about' | 'help' | 'notes';
 const PARENT: Partial<Record<SettingsPage, SettingsPage>> = { gemma: 'ai', other: 'ai', help: 'about', notes: 'about' };
 /** Where "back" goes; null closes Settings. */
 export const pageBefore = (page: SettingsPage): SettingsPage | null => (page === 'menu' ? null : PARENT[page] ?? 'menu');
@@ -26,8 +28,9 @@ const TITLES: Record<SettingsPage, string> = {
   other: 'Another AI',
   pc: 'Your PC',
   voice: 'Voice and language',
-  talk: 'Conversation',
-  look: 'Look and theme',
+  talk: 'Conversation & Persona',
+  look: 'Look, theme & studio',
+  pro: 'Pro mobile & security',
   support: 'Support Ultron',
   about: 'About and help',
   help: 'What you can say',
@@ -52,10 +55,11 @@ const PERFS: PerfMode[] = ['balanced', 'smooth', 'saver'];
 const lookOf = (s: Settings): LookId => (s.look === 'humanoid' ? 'humanoid' : s.orb);
 const HELP: [title: string, text: string, say?: string][] = [
   ['Talk to it', 'Tap the orb and speak in English, Tamil, Tanglish or Hindi, or type below.', 'What’s the weather today?'],
-  ['Quick commands', 'Alarms, timers, flashlight, battery, music, volume, calls and opening apps work offline, even in Tanglish & Tamil.', 'Torch on pannu'],
+  ['Quick commands', 'Alarms, timers, flashlight, battery, WhatsApp, Maps routes, brightness, silent/vibrate mode and opening apps work offline.', 'Chennai Central-ku route podu'],
+  ['Share to Ultron', 'Tap Share → Ultron Mobile from Chrome, Gallery, or WhatsApp to summarize, translate to Tamil, or analyze images.', 'Summarize this'],
   ['Show it something', 'Tap the camera, point it at a menu, a plant or a page, and ask.', 'Translate this'],
   ['Let it use your apps', 'Tap the crosshair and say the task. Pilot asks before it posts, sends, buys or deletes, and STOP ends it.', 'Open the calculator and work out 5 plus 4'],
-  ['Memory', 'It keeps what you tell it on this phone.', 'Remember that I park on level 3'],
+  ['Memory Vault', 'Tap Memory in Quick Actions or say what to remember — manage everything in the Memory tab.', 'Remember that I park on level 3'],
   ['Change the look', 'Tap the figure or palette icon at the top, or say it.', 'Humanoid mode'],
   ['With your PC', 'When it’s linked, your PC gets the commands. Add “on my phone” to do them here.', 'Set an alarm for 7 on my phone'],
 ];
@@ -89,9 +93,17 @@ export function PhoneSettings(p: Props) {
   const gemma = useGemma();
   const title = useRef<HTMLHeadingElement>(null);
   const body = useRef<HTMLElement>(null);
+  const [orbOn, setOrbOn] = useState(false);
+  const [bioReady, setBioReady] = useState(false);
+  const [proNote, setProNote] = useState('');
+
   useEffect(() => {
     if (body.current) body.current.scrollTop = 0;
     title.current?.focus({ preventScroll: true }); // a screen reader says where you are
+    if (page === 'pro') {
+      void getFloatingOrbState().then((st) => setOrbOn(st.running));
+      void isBiometricAvailable().then(setBioReady);
+    }
   }, [page]);
 
   const clouds = cloudNames(link);
@@ -99,6 +111,34 @@ export function PhoneSettings(p: Props) {
   const found = p.updates.update?.version;
   const male = s.kokoroVoice[1] === 'm';
   const voiceName = !p.linked || s.engine !== 'browser' ? (male ? 'Male' : 'Female') : 'Phone voice';
+  const activePersona = PERSONAS[resolvePersona(s.persona)];
+
+  const flipFloatingOrb = async (on: boolean) => {
+    const res = await setFloatingOrb(on, p.accents[s.accent]?.c ?? '#ff2a1f');
+    setOrbOn(res.running);
+    if (on && !res.granted) setProNote('Allow “Display over other apps” for Ultron Mobile, then come back and switch it on again.');
+    else setProNote(res.running ? 'Floating Mini-Orb is active. Tap it anywhere to talk, or long-press to dismiss.' : 'Floating Mini-Orb turned off.');
+  };
+
+  const flipAppLock = async (on: boolean) => {
+    if (!on) {
+      update({ appLock: false });
+      setProNote('Biometric App Lock disabled.');
+      return;
+    }
+    const ok = await isBiometricAvailable();
+    if (!ok) {
+      setProNote('Set up a Fingerprint, Face unlock, or Screen PIN in Android settings first.');
+      return;
+    }
+    const res = await authenticateBiometric('Enable Ultron App Lock', 'Verify once to protect your chats, memories, and AI keys');
+    if (res.ok) {
+      update({ appLock: true });
+      setProNote('Biometric App Lock enabled.');
+    } else {
+      setProNote(res.error || 'Verification cancelled.');
+    }
+  };
 
   return (
     <aside ref={body} className="jv-drawer ps" role="dialog" aria-modal="true" aria-labelledby="ps-title">
@@ -116,8 +156,9 @@ export function PhoneSettings(p: Props) {
             </Card>
             <Card>
               <Row icon={AudioLines} name="Voice and language" now={`${voiceName}, ${LANGS[s.lang]}`} onClick={() => go('voice')} />
-              <Row icon={MessageSquareText} name="Conversation" now={`${s.replyStyle === 'short' ? 'Short' : 'Detailed'} replies${s.callMe ? `, calls you ${s.callMe}` : ''}`} onClick={() => go('talk')} />
+              <Row icon={MessageSquareText} name="Conversation" now={`${activePersona.short}, ${s.replyStyle === 'short' ? 'Short' : 'Detailed'} replies${s.callMe ? `, calls you ${s.callMe}` : ''}`} onClick={() => go('talk')} />
               <Row icon={Palette} name="Look and theme" now={`${LOOKS.find(([l]) => l === lookOf(s))?.[1]}, ${p.accents[s.accent].label}`} onClick={() => go('look')} />
+              <Row icon={Shield} name="Pro mobile & security" now={`Floating orb, Assistant, ${s.appLock ? 'Lock ON' : 'App lock'}`} onClick={() => go('pro')} />
             </Card>
             <Card>
               <Row icon={Heart} name="Support Ultron" now={p.supporter ? `Thank you, ${p.supporter.who}` : 'Ultron is free. Help keep it going'} onClick={() => go('support')} />
@@ -201,6 +242,29 @@ export function PhoneSettings(p: Props) {
 
         {page === 'talk' && (
           <>
+            <fieldset>
+              <legend>AI Persona <output>{activePersona.label}</output></legend>
+              <Card>
+                {PERSONA_KEYS.map((pid) => (
+                  <label key={pid} className="ps-row">
+                    <span><b>{PERSONAS[pid].label}</b><small>{PERSONAS[pid].tag}</small></span>
+                    <input type="radio" name="persona" checked={resolvePersona(s.persona) === pid} onChange={() => update({ persona: pid })} />
+                  </label>
+                ))}
+              </Card>
+            </fieldset>
+            {resolvePersona(s.persona) === 'custom' && (
+              <label>
+                Custom persona instructions
+                <textarea
+                  className="ps-area"
+                  rows={3}
+                  value={s.customPersona ?? ''}
+                  onChange={(e) => update({ customPersona: e.target.value })}
+                  placeholder="Example: Be a concise startup mentor who replies in crisp Tanglish bullet points."
+                />
+              </label>
+            )}
             <Pick name="Replies" now={s.replyStyle} from={[['short', 'Short'], ['detailed', 'Detailed']]} onPick={(v) => update({ replyStyle: v })} />
             <label>
               Ultron calls you
@@ -276,6 +340,20 @@ export function PhoneSettings(p: Props) {
               </div>
             </fieldset>
             <fieldset>
+              <legend>Pro HUD Studio</legend>
+              <label>
+                <span>Orb size <output>{Math.round((s.orbScale ?? 1) * 100)}%</output></span>
+                <input type="range" min="0.75" max="1.2" step="0.05" value={s.orbScale ?? 1} onChange={(e) => update({ orbScale: Number(e.target.value) })} />
+              </label>
+              <label>
+                <span>Text size <output>{Math.round((s.textScale ?? 1) * 100)}%</output></span>
+                <input type="range" min="0.85" max="1.3" step="0.05" value={s.textScale ?? 1} onChange={(e) => update({ textScale: Number(e.target.value) })} />
+              </label>
+              <Card>
+                <Switch name="Sci-Fi Sound FX" now="Futuristic chimes on orb tap, listen and send" on={s.sfx !== false} onFlip={(on) => update({ sfx: on })} />
+              </Card>
+            </fieldset>
+            <fieldset>
               <legend>Your default look</legend>
               <Card>
                 {LOOKS.map(([l, name, about]) => (
@@ -298,6 +376,43 @@ export function PhoneSettings(p: Props) {
                 ))}
               </Card>
             </fieldset>
+          </>
+        )}
+
+        {page === 'pro' && (
+          <>
+            <Card>
+              <Switch
+                name="Floating Mini-Orb"
+                now="Draggable Ultron chat-head over any app (tap to talk, long-press to close)"
+                on={orbOn}
+                onFlip={(on) => void flipFloatingOrb(on)}
+              />
+              <Switch
+                name="Biometric App Lock"
+                now={bioReady ? 'Require Fingerprint, Face, or PIN to open Ultron' : 'Protect chats, memories & AI keys with device lock'}
+                on={!!s.appLock}
+                onFlip={(on) => void flipAppLock(on)}
+              />
+            </Card>
+            {proNote && <p className="jv-hint" role="status">{proNote}</p>}
+            <Card>
+              <Row
+                name="Set as Default Assistant"
+                now="Launch Ultron Mobile when holding the Power button or swiping the corner"
+                onClick={() => void openAssistantSettings()}
+              />
+            </Card>
+            <Card>
+              <div className="ps-text">
+                <b>Quick Settings Tile &amp; Home Widget</b>
+                <p>Pull down Android’s Quick Settings shade and tap Edit to add the <b>Ask Ultron</b> tile. Long-press your home screen → Widgets → <b>Ultron Mobile</b> to add the glowing voice &amp; Morning Brief bar.</p>
+              </div>
+              <div className="ps-text">
+                <b>Share to Ultron</b>
+                <p>From Gallery, Chrome, or WhatsApp, tap <b>Share → Ultron Mobile</b> to instantly summarize articles, translate to தமிழ், or explain screenshots.</p>
+              </div>
+            </Card>
           </>
         )}
 
@@ -489,6 +604,7 @@ const CSS = `
 .ps-font{position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:14px 12px 12px;border:1px solid var(--edge);border-radius:20px;background:var(--card,#1d0b0b);color:var(--text);text-align:left;transition:border-color .2s,box-shadow .2s}
 .ps-font.on{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc),0 8px 20px color-mix(in srgb,var(--acc) 22%,transparent)}
 .ps-font-sample{font-size:16px;font-weight:500;letter-spacing:.03em;color:color-mix(in srgb,var(--acc) 35%,var(--text));white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.ps-area{width:100%;min-height:96px;padding:12px 14px;border:1px solid var(--edge);border-radius:16px;background:var(--card,#1d0b0b);color:var(--text);font:400 15px/1.45 var(--hud-font,"Geist Variable",sans-serif);resize:vertical}
 .jv-phone .ps .jv-swatches{flex-wrap:wrap;justify-content:flex-start;gap:12px}
 @media (prefers-reduced-motion:reduce){.jv-phone .jv-drawer.ps,.ps-page{animation:none}}
 `;

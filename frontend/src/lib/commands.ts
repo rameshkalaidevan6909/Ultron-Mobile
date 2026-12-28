@@ -94,6 +94,15 @@ const RULES: Rule[] = [
     const on = what.match(/^(.{2,}) (?:on|in|with) (youtube|spotify)$/i);
     return what.split(/\s+/).length > 10 ? null : { action: 'playthis', text: on ? on[1] : what };
   }],
+  // Offline native Pro commands: WhatsApp, Maps navigation, brightness, silent/vibrate/DND
+  ['(?:whatsapp|send (?:a )?whatsapp(?: message)?)(?: to)? (\\+?[\\d ()-]{7,20})[: ,]+(.{1,300})', (m) => ({ action: 'whatsapp', text: `${m[1].replace(/[^\d+]/g, '')}|${m[2].trim()}` })],
+  ['(?:(?:send (?:a )?)?whatsapp(?: message)?|whatsapp[- ]?la message anuppu)[: ]+(?!open(?:\\s+pannu|\\s+pannunga)?$|thira$|திற$|ஓபன்\\s+பண்ணு$)(.{1,300})', (m) => ({ action: 'whatsapp', text: m[1].trim() })],
+  ['(?:navigate|directions|route)(?: me)? to (.{2,100})', (m) => ({ action: 'navigate', text: m[1].trim() })],
+  ['(.{2,80}?)(?:[- ]?ku) (?:route podu|vazhi kaattu|directions kaattu|maps podu)', (m) => ({ action: 'navigate', text: m[1].trim() })],
+  ['(?:set (?:the |my )?)?(?:screen )?brightness (?:to |at )?(\\d{1,3})\\s*(?:%|percent)?', (m) => (Number(m[1]) <= 100 ? { action: 'brightness', number: Number(m[1]) } : null)],
+  ['(?:turn )?(?:screen )?brightness (up|down)|(?:increase|raise) (?:screen )?brightness|brightness (kootu|athigam pannu|kammi pannu|kurai)', (m) => ({ action: 'brightness', text: /up|kootu|athigam|increase|raise/i.test(m[0]) ? 'up' : 'down' })],
+  ['(?:put (?:the |my )?phone on |switch to |enable |set )?(silent|vibrate|vibration|normal|ring)(?: mode)?(?: podu| vai| pannu)?', (m) => ({ action: 'ringer', text: /silent/i.test(m[1]) ? 'silent' : /vibrat/i.test(m[1]) ? 'vibrate' : 'normal' })],
+  ['(?:turn on |enable |open )?(?:do not disturb|dnd)(?: mode)?(?: on pannu| settings)?', () => ({ action: 'dnd' })],
   // Last, and only when the phone really has such an app: "open the door" goes to the AI.
   [`(?:open|launch|start) (?:the |my )?${NAME}`, (m) => ({ action: 'open', text: m[1].trim() })],
   // Offline Tamil & Tanglish mobile quick commands

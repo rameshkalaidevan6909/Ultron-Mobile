@@ -6,6 +6,17 @@ export type Notes = { version: string; items: [title: string, text: string][] };
 
 export const NOTES: Notes[] = [
   {
+    version: '1.1.0',
+    items: [
+      ['Default Android Assistant and Quick Settings Tile', 'Set Ultron Mobile as your phone Digital Assistant and add the Ask Ultron Quick Settings tile to talk from anywhere.'],
+      ['Floating Mini-Orb Overlay', 'Draggable glowing Ultron chat-head over other apps with magnetic edge snap — tap to speak, long-press to close.'],
+      ['5 AI Personas', 'Switch between Ultron Classic, Jarvis Butler, Tamil Nanban, Pro Coder, or your own Custom Persona in 1 tap.'],
+      ['Share to Ultron and Home Widget', 'Share links, text, or images from any app to summarize, translate to Tamil, or analyze — plus a glowing dark Home Screen Widget.'],
+      ['Memory Vault and Morning Brief', 'View, search, add, and delete memories in the new Memory tab, and tap Brief for a spoken weather, news, and battery rundown.'],
+      ['Biometric App Lock and Pro HUD Studio', 'Protect Ultron with Fingerprint, Face, or PIN lock, tune Orb and Text sizes, toggle sci-fi Sound FX, and use offline WhatsApp, Maps, brightness, and silent mode commands.'],
+    ],
+  },
+  {
     version: '1.0.9',
     items: [
       ['Redesigned Ultron app icon', 'Brand-new futuristic titanium and crimson neural-core launcher icon with full Android Adaptive Icon support across all shapes.'],

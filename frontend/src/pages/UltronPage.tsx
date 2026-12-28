@@ -16,7 +16,7 @@ import { useSupporter } from '../lib/early';
 import { checkKey, saveKey } from '../lib/license';
 import { NeuralOrb } from '../lib/neuralOrb';
 import { UltronTour, VOICE } from '../components/UltronTour';
-import { PhoneHud, useBack, type Sheet } from '../components/PhoneHud';
+import { PhoneHud, useBack, type SharedPayload, type Sheet } from '../components/PhoneHud';
 import { notesSeen, unseenNotes, type Notes } from '../lib/releaseNotes';
 import { PhoneSettings, pageBefore, WhatsNew, type SettingsPage } from '../components/PhoneSettings';
 import { UpdateSheet, useUpdate } from '../components/PhoneUpdate';
@@ -36,6 +36,9 @@ import { OrbParams, demoFrame, resolveOrbState, splitStatusFrames, type BrainErr
 import { ErrorReportPanel } from '../components/ErrorReportPanel';
 import type { ErrorReportInput } from '../lib/errorReport';
 import { ACCENTS, PERF_PROFILES, resolveAccent, resolveFont, themeVars, type Accent, type FontId, type PerfMode } from '../lib/themes';
+import { PERSONA_KEYS, personaPrompt, resolvePersona, type PersonaId } from '../lib/personas';
+import { authenticateBiometric, consumePendingIntent, listenProEvents } from '../lib/pro';
+import { playSfx } from '../lib/sfx';
 
 /**
  * Ultron voice mode — a holographic HUD around a reactive core.
@@ -74,6 +77,12 @@ export type Settings = {
   accent: Accent;
   font?: FontId;
   perf?: PerfMode;
+  persona?: PersonaId;
+  customPersona?: string;
+  sfx?: boolean;
+  orbScale?: number;
+  textScale?: number;
+  appLock?: boolean;
   ears: 'browser' | 'whisper'; // browser = Edge/Chrome cloud recognition, live + fast
   lang: 'en-IN' | 'ta-IN' | 'en-GB' | 'en-US' | 'hi-IN' | 'pt-BR' | 'es-ES';
   engine: 'ultron' | 'browser' | 'kokoro';
@@ -97,6 +106,12 @@ const DEFAULTS: Settings = {
   accent: 'ultron',
   font: 'geist',
   perf: 'balanced',
+  persona: 'ultron',
+  customPersona: '',
+  sfx: true,
+  orbScale: 1,
+  textScale: 1,
+  appLock: false,
   ears: 'browser',
   lang: 'en-IN',
   engine: 'ultron',
@@ -155,6 +170,7 @@ function loadSettings(): Settings {
     if (saved.orb !== 'neural' && saved.orb !== 'classic') delete saved.orb;
     saved.accent = resolveAccent(saved.accent);
     saved.font = resolveFont(saved.font);
+    saved.persona = resolvePersona(saved.persona);
     if (saved.perf !== 'balanced' && saved.perf !== 'smooth' && saved.perf !== 'saver') saved.perf = 'balanced';
     // Phone, once: everyone starts with the neural orb, then chooses their own default in Settings.
     if (onPhone() && !saved.look) Object.assign(saved, { look: 'orb', orb: 'neural' });
@@ -171,16 +187,17 @@ function systemPrompt(s: Settings, brief = false): string {
       ? 'Reply in one to three short spoken sentences.'
       : 'Reply thoroughly but conversationally, in short spoken sentences.';
   const language = replyLanguage(s.lang, brief);
+  const style = personaPrompt(s.persona, s.customPersona);
   if (brief)
     return (
-      'You are Ultron, a calm, precise personal AI assistant speaking out loud. ' +
+      `${style} You are speaking out loud. ` +
       'Asked who you are or who made you, say exactly: I am Ultron, an Artificial Intelligence created by your creator. Never call yourself Gemma. ' +
       `${language} ${length} No markdown, lists or emoji. ` +
       (s.callMe ? `Call the user "${s.callMe}" sometimes. ` : '') +
       `It is ${new Date().toLocaleString()}.`
     );
   return (
-    'Your name is Ultron: a calm, confident, precise and highly capable personal AI assistant. You are speaking out loud. ' +
+    `${style} You are speaking out loud. ` +
     'Never call yourself Nemotron, Qwen, Gemma or any model name, and never mention NVIDIA, Google or who trained you. ' +
     'If asked who you are or who made you, say exactly: I am Ultron, an Artificial Intelligence created by your creator. ' +
     // Without this it gave that line to every question about OmniRoute, models or speed.
@@ -1023,7 +1040,7 @@ export function UltronPage() {
 
   // ------------------------------------------------------------- conversation
   const respond = useCallback(
-    async (text: string, spoken = false) => {
+    async (text: string, spoken = false, sharedImage?: string) => {
       const runId = ++runIdRef.current;
       const abort = new AbortController();
       abortRef.current = abort;
@@ -1037,21 +1054,21 @@ export function UltronPage() {
       say({ role: 'user', text });
       if (LEARN_VOICE.test(text)) setTour(VOICE);
 
-      const view = onPhone() ? cameraCommand(text, camRef.current) : null;
+      const view = onPhone() && !sharedImage ? cameraCommand(text, camRef.current) : null;
       if (view) {
         setVision(view !== 'off');
         if (view !== 'on' && view !== 'off') setCam(view);
         abortRef.current = null;
         return resume();
       }
-      if (onPhone() && /^\W*(start |open |turn on )?pilot( mode)?( on)?\W*$/i.test(text)) {
+      if (onPhone() && !sharedImage && /^\W*(start |open |turn on )?pilot( mode)?( on)?\W*$/i.test(text)) {
         if (!flyingRef.current) tapPilot();
         abortRef.current = null;
         return go('idle');
       }
       // A task you taught comes first: its name may read like a command ("open YouTube and…").
-      const known = onPhone() ? await lessons() : [];
-      const task = onPhone() ? parseTask(text, known.map((l) => l.name)) : null;
+      const known = onPhone() && !sharedImage ? await lessons() : [];
+      const task = onPhone() && !sharedImage ? parseTask(text, known.map((l) => l.name)) : null;
       if (task && (task.do === 'learn' || task.do === 'replay')) {
         const state = await pilotState();
         if (state !== 'ready') {
@@ -1060,15 +1077,15 @@ export function UltronPage() {
           return go('idle');
         }
       }
-      const newLook = onPhone() && !task ? lookCommand(text) : null;
+      const newLook = onPhone() && !sharedImage && !task ? lookCommand(text) : null;
       if (newLook) setLook(newLook);
-      const routine = onPhone() && !task && !newLook ? await routineCommand(text, () => runId === runIdRef.current) : null;
-      const command = onPhone() && !task && !newLook && !routine ? parseCommand(text, isSynced()) : null;
+      const routine = onPhone() && !sharedImage && !task && !newLook ? await routineCommand(text, () => runId === runIdRef.current) : null;
+      const command = onPhone() && !sharedImage && !task && !newLook && !routine ? parseCommand(text, isSynced()) : null;
       const did =
         (task && (await runTask(task, known, abort.signal))) ||
         (newLook && LOOK_SAID[newLook]) ||
         routine ||
-        (onPhone() && !isSynced() && memoryCommand(text)) ||
+        (onPhone() && !sharedImage && !isSynced() && memoryCommand(text)) ||
         (command && (await runCommand(command)));
       if (runId !== runIdRef.current) return;
       if (did) {
@@ -1079,7 +1096,7 @@ export function UltronPage() {
         abortRef.current = null;
         return resume();
       }
-      if (onPhone() && flyingRef.current) {
+      if (onPhone() && !sharedImage && flyingRef.current) {
         const said = await fly(text, loadLink(), abort.signal);
         if (runId !== runIdRef.current) return;
         say({ role: 'ultron', text: said });
@@ -1089,7 +1106,7 @@ export function UltronPage() {
         abortRef.current = null;
         return resume();
       }
-      if (NEW_CHAT.test(text)) {
+      if (!sharedImage && NEW_CHAT.test(text)) {
         historyRef.current = [];
         replyRef.current = '';
         localStorage.setItem(FRESH_KEY, String(Date.now() / 1000));
@@ -1111,7 +1128,7 @@ export function UltronPage() {
         { role: 'assistant', content: `I am Ultron, ${s.callMe || 'sir'}, an Artificial Intelligence created by your creator.` },
       ];
       // Away from the PC the phone looks things up itself; linked, the PC's brain does.
-      const looked = onPhone() && !isSynced() ? (visionRef.current ? '' : HANDS_NOTE) + memoryNote() + (await facts(text, abort.signal)) : '';
+      const looked = onPhone() && !isSynced() ? (visionRef.current || sharedImage ? '' : HANDS_NOTE) + memoryNote() + (await facts(text, abort.signal)) : '';
       if (runId !== runIdRef.current) return;
       const language = replyIn(text, s.lang);
       const messages = [{ role: 'system', content: systemPrompt(s) + looked + language }, ...persona, ...historyRef.current.slice(-HISTORY_LIMIT)];
@@ -1123,7 +1140,7 @@ export function UltronPage() {
       const engine = isSynced() ? s.engine : 'browser';
       const speak = (sentence: string) => {
         const clean = cleanForSpeech(sentence, s.creator);
-        if (!/[a-z0-9\u0900-\u097f]/i.test(clean)) return; // Hindi-only sentences are speech too
+        if (!/[a-z0-9\u0900-\u097f\u0b80-\u0bff]/i.test(clean)) return; // Hindi & Tamil sentences are speech too
         const audio =
           engine === 'kokoro'
             ? synthesizeSpeech(clean, { voiceId: s.kokoroVoice, speed: s.rate, signal: abort.signal }).catch(() => null)
@@ -1140,7 +1157,7 @@ export function UltronPage() {
         });
       };
 
-      let image = (visionRef.current && visionFrame.grab()) || null; // what the camera sees now
+      let image = sharedImage || ((visionRef.current && visionFrame.grab()) || null); // shared image or what the camera sees now
       // A phone's camera takes a moment to start: wait for it rather than answer without looking.
       for (let i = 0; i < 50 && !image && onPhone() && visionRef.current; i++) {
         await new Promise((r) => setTimeout(r, 200));
@@ -1542,11 +1559,112 @@ export function UltronPage() {
     else void startMic();
   }, [interrupt, resume, startMic, stopMic]);
 
-  const ask = (t: string) => {
+  const ask = useCallback((t: string) => {
     interrupt();
     stopEars();
     void respond(t);
-  };
+  }, [interrupt, respond, stopEars]);
+
+  // v1.1.0 Pro mobile state: Share-to-Ultron, Biometric Lock, Persona switcher, Morning Brief.
+  const [sharedItem, setSharedItem] = useState<SharedPayload | null>(null);
+  const [appLocked, setAppLocked] = useState<boolean>(() => onPhone() && !!settings.appLock);
+  const biometricOpenRef = useRef(false);
+  const hiddenAtRef = useRef<number | null>(null);
+
+  const unlockApp = useCallback(() => {
+    if (!onPhone() || biometricOpenRef.current) return;
+    biometricOpenRef.current = true;
+    void authenticateBiometric().then((res) => {
+      if (res.ok) {
+        setAppLocked(false);
+        playSfx('wake', settingsRef.current.sfx !== false);
+      }
+      setTimeout(() => {
+        biometricOpenRef.current = false;
+      }, 450);
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!onPhone()) return;
+    if (!settings.appLock) {
+      setAppLocked(false);
+      return;
+    }
+    const onVis = () => {
+      if (document.hidden) {
+        if (!biometricOpenRef.current) hiddenAtRef.current = Date.now();
+      } else {
+        const awayMs = hiddenAtRef.current ? Date.now() - hiddenAtRef.current : 0;
+        hiddenAtRef.current = null;
+        if (!biometricOpenRef.current && awayMs > 15_000) {
+          setAppLocked(true);
+        }
+      }
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => document.removeEventListener('visibilitychange', onVis);
+  }, [settings.appLock]);
+
+  useEffect(() => {
+    if (!appLocked) return;
+    const t = setTimeout(() => unlockApp(), 280);
+    return () => clearTimeout(t);
+  }, [appLocked, unlockApp]);
+
+  const cyclePersona = useCallback(() => {
+    const cycle: PersonaId[] = PERSONA_KEYS.filter((k) => k !== 'custom');
+    const cur = resolvePersona(settingsRef.current.persona);
+    const idx = cycle.indexOf(cur);
+    const next = cycle[(idx + 1) % cycle.length];
+    update({ persona: next });
+  }, [update]);
+
+  const runMorningBrief = useCallback(() => {
+    const goBrief = async () => {
+      const bat = onPhone() ? await runCommand({ action: 'battery' }).catch(() => '') : '';
+      const now = new Date();
+      const stamp = now.toLocaleString([], { weekday: 'long', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+      const batLine = bat ? ` Device status: ${bat}` : '';
+      ask(`Give me a crisp Morning Brief for ${stamp}.${batLine} Include a quick greeting, today's weather and top headlines, and remind me of any saved personal memories if relevant.`);
+    };
+    void goBrief();
+  }, [ask]);
+
+  // Handle native Android intents: Default Assistant, Quick Settings Tile, Floating Orb, Home Widget, Share-to-Ultron.
+  useEffect(() => {
+    if (!onPhone()) return;
+    let active = true;
+    const drain = async () => {
+      const pending = await consumePendingIntent();
+      if (!active) return;
+      if (pending.shareText || pending.shareImage) {
+        setSharedItem({ text: pending.shareText, image: pending.shareImage });
+        playSfx('wake', settingsRef.current.sfx !== false);
+        return;
+      }
+      if (pending.quickAction === 'brief') {
+        runMorningBrief();
+        return;
+      }
+      if (pending.autoListen && !appLocked) {
+        playSfx('wake', settingsRef.current.sfx !== false);
+        phoneEarsRef.current = true;
+        resume();
+      }
+    };
+    void drain();
+    let off: () => void = () => {};
+    void listenProEvents(() => void drain()).then((u) => {
+      if (active) off = u;
+      else u();
+    });
+    return () => {
+      active = false;
+      off();
+    };
+  }, [appLocked, resume, runMorningBrief]);
+
   const sendTyped = (e: React.FormEvent) => {
     e.preventDefault();
     const t = draft.trim();
@@ -1577,8 +1695,8 @@ export function UltronPage() {
   const showNews = !!news && quiet && !updates.open;
   const closeNews = () => (notesSeen(updates.mine), setNews(null));
   const goSettings = (page: SettingsPage | null) => (page ? setSettingsPage(page) : setShowSettings(false));
-  useBack(onPhone() && (updates.open || showNews || !!pilotCard || support || vision || !!sheet || showSettings || scan || !!setup), () =>
-    updates.open ? updates.close() : showNews ? closeNews() : support ? closeSupport() : pilotCard ? setPilotCard(null) : scan ? setScan(false) : setup === 'start' ? closeSetup() : setup ? setSetup('start') : showSettings ? goSettings(pageBefore(settingsPage)) : sheet ? setSheet(null) : setVision(false),
+  useBack(onPhone() && (updates.open || showNews || !!sharedItem || !!pilotCard || support || vision || !!sheet || showSettings || scan || !!setup), () =>
+    updates.open ? updates.close() : showNews ? closeNews() : sharedItem ? setSharedItem(null) : support ? closeSupport() : pilotCard ? setPilotCard(null) : scan ? setScan(false) : setup === 'start' ? closeSetup() : setup ? setSetup('start') : showSettings ? goSettings(pageBefore(settingsPage)) : sheet ? setSheet(null) : setVision(false),
   );
 
   useEffect(() => {
@@ -1906,6 +2024,22 @@ export function UltronPage() {
           onCore={onCore}
           onDraft={setDraft}
           onAsk={ask}
+          persona={settings.persona}
+          onCyclePersona={cyclePersona}
+          onMorningBrief={runMorningBrief}
+          sfx={settings.sfx}
+          orbScale={settings.orbScale}
+          textScale={settings.textScale}
+          shared={sharedItem}
+          onShareAction={(prompt, img) => {
+            setSharedItem(null);
+            interrupt();
+            stopEars();
+            void respond(prompt, false, img);
+          }}
+          onClearShare={() => setSharedItem(null)}
+          locked={appLocked}
+          onUnlock={unlockApp}
           orb={<canvas key={`${settings.orb}-${settings.perf}${orbRun}`} ref={canvasRef} className="jv-canvas" />}
           activity={
             stats?.actions?.length ? (

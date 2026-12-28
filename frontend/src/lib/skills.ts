@@ -19,6 +19,33 @@ const words = (s: string): string[] => s.toLowerCase().match(/[\p{L}\p{M}\p{N}]+
 // What Ultron remembers goes to your AI with each question, so these never get in.
 const SECRET = /\b(passwords?|passcode|pin|otp|cvv|card number)\b|पासवर्ड|पिन|(?:\d[ -]?){12,}/iu;
 
+/** Read every saved memory item (for the Memory Vault UI). */
+export const listMemories = (): string[] => load();
+
+/** Add one memory item from the Memory Vault UI; rejects sensitive secrets. */
+export function addMemory(raw: string): { ok: boolean; error?: string; items: string[] } {
+  const clean = raw.trim().slice(0, 200);
+  const items = load();
+  if (clean.length < 3) return { ok: false, error: 'Write at least 3 characters.', items };
+  if (SECRET.test(clean)) return { ok: false, error: 'Passwords, PINs, OTPs, and card numbers are not saved.', items };
+  const next = [...items.filter((x) => x.toLowerCase() !== clean.toLowerCase()), clean];
+  save(next);
+  return { ok: true, items: load() };
+}
+
+/** Delete one exact memory entry from the Memory Vault UI. */
+export function removeMemory(item: string): string[] {
+  const next = load().filter((x) => x !== item);
+  save(next);
+  return next;
+}
+
+/** Clear all saved memories. */
+export function clearMemories(): string[] {
+  save([]);
+  return [];
+}
+
 /** "Remember that …", "what do you remember", "forget …": done here, no AI. Null when it is something else. */
 export function memoryCommand(said: string): string | null {
   const text = said.trim().replace(/^(?:(?:hey|ok|okay)\s+)?(?:ultron[\s,.!]+)?(?:please\s+)?/i, '').replace(/[\s.!?]+$/, '');

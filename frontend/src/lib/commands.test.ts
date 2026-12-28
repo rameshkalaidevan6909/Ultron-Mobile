@@ -45,6 +45,15 @@ it.each([
   ['WhatsApp open pannu', { action: 'open', text: 'WhatsApp' }],
   ['7:30 am ku alarm vai', { action: 'alarm', hour: 7, minute: 30, text: '' }],
   ['5 minutes timer vai', { action: 'timer', number: 300 }],
+  ['whatsapp +91 98765 43210 I reached safely', { action: 'whatsapp', text: '+919876543210|I reached safely' }],
+  ['whatsapp-la message anuppu: Veetuku vandhuten', { action: 'whatsapp', text: 'Veetuku vandhuten' }],
+  ['navigate to Chennai Central', { action: 'navigate', text: 'Chennai Central' }],
+  ['Marina Beach-ku route podu', { action: 'navigate', text: 'Marina Beach' }],
+  ['brightness 80%', { action: 'brightness', number: 80 }],
+  ['brightness kammi pannu', { action: 'brightness', text: 'down' }],
+  ['silent mode podu', { action: 'ringer', text: 'silent' }],
+  ['vibration mode vai', { action: 'ringer', text: 'vibrate' }],
+  ['do not disturb', { action: 'dnd' }],
 ])('%s', (text, want) => expect(said(text)).toEqual(want));
 
 it.each([

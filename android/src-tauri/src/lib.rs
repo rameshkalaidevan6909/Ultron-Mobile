@@ -59,6 +59,17 @@ fn update<R: Runtime>() -> TauriPlugin<R> {
         .build()
 }
 
+/// Pro mobile features: floating orb overlay, biometric lock, Share-to-Ultron inbox, default assistant.
+fn pro<R: Runtime>() -> TauriPlugin<R> {
+    Builder::new("ultronpro")
+        .setup(|_app, _api| {
+            #[cfg(target_os = "android")]
+            _api.register_android_plugin("com.ultron.phone", "UltronProPlugin")?;
+            Ok(())
+        })
+        .build()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -67,6 +78,7 @@ pub fn run() {
         .plugin(pilot())
         .plugin(command())
         .plugin(update())
+        .plugin(pro())
         .run(tauri::generate_context!())
         .expect("error while running Ultron");
 }

@@ -132,6 +132,11 @@ class CommandPlugin(private val activity: Activity) : Plugin(activity) {
         // The dialer opens with the number: you press call.
         "call" -> if (!Regex("""\+?\d{3,15}""").matches(a.text)) null else { go(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", a.text, null))); "Press call when you're ready." }
         "playthis" -> play(a.text.take(100))
+        "whatsapp" -> whatsapp(a.text)
+        "navigate" -> navigate(a.text)
+        "brightness" -> brightness(a.number, a.text)
+        "ringer" -> ringer(a.text)
+        "dnd" -> { go(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)); "Opening Do Not Disturb settings." }
         else -> null
     }
 
@@ -188,6 +193,74 @@ class CommandPlugin(private val activity: Activity) : Plugin(activity) {
     private fun battery(): String {
         val b = activity.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
         return "Your battery is at ${b.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)} percent${if (b.isCharging) ", and charging" else ""}."
+    }
+
+    /** Opens WhatsApp pre-filled with a message (or directly to a phone number when "number|message"). */
+    private fun whatsapp(payload: String): String {
+        val parts = payload.split("|", limit = 2)
+        val hasPhone = parts.size == 2 && Regex("""\+?\d{7,15}""").matches(parts[0].trim())
+        val msg = (if (hasPhone) parts[1] else payload).trim().take(500)
+        return try {
+            if (hasPhone) {
+                val phone = parts[0].trim().replace("+", "")
+                val url = "https://wa.me/$phone?text=${Uri.encode(msg)}"
+                go(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                "Opening WhatsApp chat. Press send when ready."
+            } else {
+                val send = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, msg)
+                    setPackage("com.whatsapp")
+                }
+                go(send)
+                "Opening WhatsApp with your message. Pick the contact and press send."
+            }
+        } catch (_: ActivityNotFoundException) {
+            go(Intent(Intent.ACTION_VIEW, Uri.parse("https://api.whatsapp.com/send?text=${Uri.encode(msg)}")))
+            "Opening WhatsApp link."
+        }
+    }
+
+    /** Launches Google Maps navigation to a destination, falling back to generic geo URI. */
+    private fun navigate(place: String): String? {
+        val dest = place.trim().take(120)
+        if (dest.isBlank()) return null
+        return try {
+            go(Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=${Uri.encode(dest)}")).setPackage("com.google.android.apps.maps"))
+            "Starting navigation to $dest."
+        } catch (_: ActivityNotFoundException) {
+            go(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=${Uri.encode(dest)}")))
+            "Opening maps for $dest."
+        }
+    }
+
+    /** Smoothly adjusts app screen brightness without needing restricted system write permission. */
+    private fun brightness(percent: Int, dir: String): String {
+        val cur = activity.window.attributes.screenBrightness.let { if (it < 0f) 0.5f else it }
+        val next = when {
+            percent in 0..100 -> (percent / 100f).coerceIn(0.05f, 1f)
+            dir == "up" -> (cur + 0.2f).coerceIn(0.05f, 1f)
+            dir == "down" -> (cur - 0.2f).coerceIn(0.05f, 1f)
+            else -> 0.5f
+        }
+        activity.runOnUiThread {
+            val lp = activity.window.attributes
+            lp.screenBrightness = next
+            activity.window.attributes = lp
+        }
+        return "Screen brightness set to ${(next * 100).roundToInt()} percent."
+    }
+
+    /** Switches phone ringer between silent, vibrate, and normal safely. */
+    private fun ringer(mode: String): String = try {
+        when (mode) {
+            "silent" -> { audio.ringerMode = AudioManager.RINGER_MODE_SILENT; "Phone set to silent mode." }
+            "vibrate" -> { audio.ringerMode = AudioManager.RINGER_MODE_VIBRATE; "Phone set to vibrate mode." }
+            else -> { audio.ringerMode = AudioManager.RINGER_MODE_NORMAL; "Ringer set to normal mode." }
+        }
+    } catch (_: SecurityException) {
+        go(Intent(Settings.ACTION_SOUND_SETTINGS))
+        "Opening sound settings so you can change silent mode."
     }
 
     /** Your music app plays it; without one that takes a search, YouTube shows it. */

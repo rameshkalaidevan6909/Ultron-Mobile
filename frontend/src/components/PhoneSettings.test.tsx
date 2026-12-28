@@ -10,10 +10,11 @@ import { NOTES } from '../lib/releaseNotes';
 
 type Props = Parameters<typeof PhoneSettings>[0];
 const settings: Props['settings'] = {
-  accent: 'ultron', font: 'geist', perf: 'balanced', ears: 'browser', lang: 'en-IN', engine: 'ultron', browserVoice: '', kokoroVoice: 'bf_emma', rate: 1, model: 'ultron-free',
+  accent: 'ultron', font: 'geist', perf: 'balanced', persona: 'ultron', sfx: true, orbScale: 1, textScale: 1, appLock: false,
+  ears: 'browser', lang: 'en-IN', engine: 'ultron', browserVoice: '', kokoroVoice: 'bf_emma', rate: 1, model: 'ultron-free',
   replyStyle: 'short', callMe: 'sir', creator: '', autoListen: false, wakeWord: true, sensitivity: 3, pauseMs: 1600, bargeIn: true, look: 'orb', orb: 'neural',
 };
-const quiet: Props['updates'] = { mine: '1.0.8', update: null, step: 'none', percent: 0, error: '', open: false, close: vi.fn(), go: vi.fn(), show: vi.fn(), check: vi.fn() };
+const quiet: Props['updates'] = { mine: '1.1.0', update: null, step: 'none', percent: 0, error: '', open: false, close: vi.fn(), go: vi.fn(), show: vi.fn(), check: vi.fn() };
 const html = (page: SettingsPage, more: Partial<Props> = {}) =>
   renderToStaticMarkup(
     <PhoneSettings page={page} onPage={vi.fn()} settings={settings} update={vi.fn()} onReset={vi.fn()} onLook={vi.fn()}
@@ -31,13 +32,13 @@ beforeEach(() => {
 it('lists every topic with its value now, About and help last', () => {
   const menu = html('menu');
   const names = [...menu.matchAll(/<b>(.*?)<\/b>/g)].map((m) => m[1]);
-  expect(names).toEqual(['AI and keys', 'Your PC', 'Voice and language', 'Conversation', 'Look and theme', 'Support Ultron', 'About and help']);
-  for (const now of ['Add a free key', 'Female, English (India)', 'Short replies, calls you sir', 'Neural orb, Ultron Red', 'Version 1.0.8']) expect(menu).toContain(now);
+  expect(names).toEqual(['AI and keys', 'Your PC', 'Voice and language', 'Conversation', 'Look and theme', 'Pro mobile &amp; security', 'Support Ultron', 'About and help']);
+  for (const now of ['Add a free key', 'Female, English (India)', 'Ultron, Short replies, calls you sir', 'Neural orb, Ultron Red', 'Floating orb, Assistant, App lock', 'Version 1.1.0']) expect(menu).toContain(now);
 });
 
 it('marks About and help when a new version is out', () => {
-  const update = { version: '1.0.8', url: '', sha256: '', mb: 38, news: [] } as unknown as Props['updates']['update'];
-  expect(html('menu', { updates: { ...quiet, update } })).toContain('Version 1.0.8 is ready for you');
+  const update = { version: '1.1.0', url: '', sha256: '', mb: 38, news: [] } as unknown as Props['updates']['update'];
+  expect(html('menu', { updates: { ...quiet, update } })).toContain('Version 1.1.0 is ready for you');
 });
 
 it('keeps every setting reachable', () => {
@@ -50,9 +51,10 @@ it('keeps every setting reachable', () => {
     ['pc', ['Your PC answers with'], linked],
     ['voice', ['Language you speak', 'தமிழ் (Tamil)', 'Male', 'Female', 'Speaking speed', 'Say “Ultron” to start']],
     ['voice', ['Voice engine', 'Emma'], linked],
-    ['talk', ['Replies', 'Ultron calls you', 'Who made it']],
+    ['talk', ['AI Persona', 'Ultron Classic', 'Jarvis Butler', 'Tamil Nanban', 'Pro Coder', 'Custom Persona', 'Replies', 'Ultron calls you', 'Who made it']],
     ['talk', ['ADHD mode'], linked],
-    ['look', ['16 styles', 'Iron Arc', 'Jarvis Gold', 'Matrix Emerald', 'Cyber Magenta', 'AMOLED Pitch', '8 fonts', 'Orbitron', 'Rajdhani', 'JetBrains Mono', 'Playfair Royal', 'Neural orb', 'Web orb', 'Humanoid', 'Performance &amp; battery', 'Ultra 60fps', 'Battery Saver']],
+    ['look', ['16 styles', 'Iron Arc', 'Jarvis Gold', 'Matrix Emerald', 'Cyber Magenta', 'AMOLED Pitch', '8 fonts', 'Orbitron', 'Rajdhani', 'JetBrains Mono', 'Playfair Royal', 'Pro HUD Studio', 'Orb size', 'Text size', 'Sci-Fi Sound FX', 'Neural orb', 'Web orb', 'Humanoid', 'Performance &amp; battery', 'Ultra 60fps', 'Battery Saver']],
+    ['pro', ['Floating Mini-Orb', 'Biometric App Lock', 'Set as Default Assistant', 'Quick Settings Tile', 'Share to Ultron']],
     ['support', ['Supporter key', 'Support Ultron']],
     ['about', ['Check for updates', 'What’s new', 'What you can say', 'Report a problem', 'Privacy', 'Source code', 'Credits', '@mrashwathama on Instagram', 'Open projects', 'Reset settings']],
     ['notes', NOTES.map((n) => `Version ${n.version}`)],
