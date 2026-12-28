@@ -6,6 +6,15 @@ export type Notes = { version: string; items: [title: string, text: string][] };
 
 export const NOTES: Notes[] = [
   {
+    version: '1.5.0',
+    items: [
+      ['Ultron Cinema Video and Audio Player', 'Full-screen futuristic media player for all phone videos and audio with swipe Brightness (left), 200 percent Volume Boost (right), swipe Seek, double-tap 10s skip, Lock screen, Aspect Ratios, 0.25x to 3x Speed, SRT and VTT Subtitles, A-B Loop, Sleep Timer, Snapshot, Landscape Rotation, and native Picture-in-Picture.'],
+      ['Search and Play Any Video (Local and Online)', 'Ask Ultron in Tamil, Tanglish, or English to search or play any video. Ultron scans your phone video folders first via zero-RAM HTTP streaming, and searches online videos with thumbnails, Up Next queue, and instant in-app Cinema playback.'],
+      ['10-Band Pro Graphic Equalizer and Streams', 'Full 10-band graphic equalizer (60Hz to 16kHz) with 10 presets plus direct MP4, HLS (.m3u8), M3U playlist, and YouTube URL streaming.'],
+      ['Auto-VPN Privacy Shield', 'Live Android VPN status monitor, automatic no-cookie privacy streaming shield, 1-tap connect to installed VPN apps (Cloudflare 1.1.1.1 WARP, Proton VPN, WireGuard), and direct Android Always-On VPN settings shortcut.'],
+    ],
+  },
+  {
     version: '1.4.0',
     items: [
       ['Autonomous Auto-Pilot Command Center', 'New Pilot tab with Auto-Pilot auto-routing for multi-step phone commands (YouTube, WhatsApp, Chrome, Amazon, Swiggy), 6 one-tap missions, taught offline macros, and instant Emergency STOP.'],

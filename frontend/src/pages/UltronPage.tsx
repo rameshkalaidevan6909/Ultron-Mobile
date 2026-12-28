@@ -39,9 +39,22 @@ import { ACCENTS, PERF_PROFILES, resolveAccent, resolveFont, themeVars, type Acc
 import { drawArcReactor, drawLiquidMercury, drawMatrixSwarm, resolveAmbientBg, resolveOrbStyle, type AmbientBg, type OrbStyle } from '../lib/hudCores';
 import { looksLikePhoneTask, parseAutoPilotIntent } from '../lib/autopilot';
 import type { MissionLog } from '../components/AutoPilotDeck';
-import { AMBIENT_CHANNELS, parseMediaPlayerIntent, ultronMedia } from '../lib/mediaPlayer';
+import {
+  AMBIENT_CHANNELS,
+  deviceItemToTrack,
+  findBestLocalMatch,
+  onlineVideoToTrack,
+  parseMediaPlayerIntent,
+  ultronMedia,
+} from '../lib/mediaPlayer';
 import { PERSONA_KEYS, personaPrompt, resolvePersona, type PersonaId } from '../lib/personas';
-import { authenticateBiometric, consumePendingIntent, listenProEvents } from '../lib/pro';
+import {
+  authenticateBiometric,
+  consumePendingIntent,
+  listenProEvents,
+  scanLocalMedia,
+  searchOnlineVideos,
+} from '../lib/pro';
 import { playSfx } from '../lib/sfx';
 
 /**
@@ -1138,11 +1151,49 @@ export function UltronPage() {
         let replyText = '';
         if (mediaIntent.type === 'open') {
           setSheet('media');
-          replyText = 'Opening Ultron Holo Media Player.';
+          replyText = 'Opening Ultron Cinema Media Player.';
         } else if (mediaIntent.type === 'ambient') {
           ultronMedia.playAmbient(mediaIntent.channel);
           const ch = AMBIENT_CHANNELS.find((c) => c.id === mediaIntent.channel);
           replyText = `Playing ${ch?.title ?? 'Cyber Synth'}.`;
+        } else if (mediaIntent.type === 'playUrl') {
+          const ok = ultronMedia.addStreamUrl(mediaIntent.url);
+          replyText = ok ? 'Streaming video in Ultron Cinema Player.' : 'Could not open that stream URL.';
+        } else if (mediaIntent.type === 'playVideo') {
+          go('thinking');
+          let handledLocal = false;
+          if (!mediaIntent.preferOnline && !mediaIntent.searchOnly) {
+            const lib = await scanLocalMedia();
+            if (runId !== runIdRef.current) return;
+            const localMatch = findBestLocalMatch(mediaIntent.query, [...lib.videos, ...lib.audios]);
+            if (localMatch) {
+              const list = (localMatch.mediaType === 'video' ? lib.videos : lib.audios).map(deviceItemToTrack);
+              const idx = Math.max(0, list.findIndex((item) => item.id === localMatch.id));
+              ultronMedia.playQueue(list, idx, localMatch.mediaType === 'video');
+              setSheet(null);
+              replyText = `Playing ${list[idx].title} from your phone.`;
+              handledLocal = true;
+            }
+          }
+          if (!handledLocal) {
+            const results = await searchOnlineVideos(mediaIntent.query, 14);
+            if (runId !== runIdRef.current) return;
+            ultronMedia.setSearchResults(mediaIntent.query, results);
+            if (results.length > 0) {
+              if (mediaIntent.searchOnly) {
+                setSheet('media');
+                replyText = `Found ${results.length} videos for ${mediaIntent.query}. Tap any video to play.`;
+              } else {
+                const tracks = results.map(onlineVideoToTrack);
+                ultronMedia.playQueue(tracks, 0, true);
+                setSheet(null);
+                replyText = `Playing ${results[0].title} in Ultron Cinema.`;
+              }
+            } else {
+              setSheet('media');
+              replyText = `I couldn't find online videos for "${mediaIntent.query}". Try searching inside Ultron Media.`;
+            }
+          }
         }
         if (replyText) {
           say({ role: 'ultron', text: replyText });
@@ -1781,6 +1832,16 @@ export function UltronPage() {
     const drain = async () => {
       const pending = await consumePendingIntent();
       if (!active) return;
+      if (pending.openMediaUrl) {
+        ultronMedia.openExternalMedia(
+          pending.openMediaUrl,
+          pending.openMediaTitle || 'Phone Media',
+          pending.openMediaKind === 'audio' ? 'audio' : 'video',
+        );
+        setSheet(pending.openMediaKind === 'audio' ? 'media' : null);
+        playSfx('wake', settingsRef.current.sfx !== false);
+        return;
+      }
       if (pending.shareText || pending.shareImage) {
         setSharedItem({ text: pending.shareText, image: pending.shareImage });
         playSfx('wake', settingsRef.current.sfx !== false);

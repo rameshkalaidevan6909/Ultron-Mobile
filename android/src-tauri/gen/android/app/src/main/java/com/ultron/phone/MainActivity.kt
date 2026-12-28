@@ -14,6 +14,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import android.provider.OpenableColumns
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.Executors
 
@@ -53,6 +54,13 @@ class MainActivity : TauriActivity() {
     handleIncomingIntent(intent)
   }
 
+  override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+    super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+    if (requestCode == UltronProPlugin.REQ_MEDIA_PERM) {
+      UltronBridge.notifyEvent()
+    }
+  }
+
   private fun handleIncomingIntent(intent: Intent?) {
     if (intent == null) return
     val action = intent.action
@@ -65,6 +73,18 @@ class MainActivity : TauriActivity() {
     intent.getStringExtra(UltronBridge.EXTRA_QUICK_ACTION)?.let { qa ->
       intent.removeExtra(UltronBridge.EXTRA_QUICK_ACTION)
       if (qa.isNotBlank()) UltronBridge.postQuickAction(qa)
+    }
+    if (action == Intent.ACTION_VIEW) {
+      val uri = intent.data
+      if (uri != null) {
+        val mime = intent.type ?: contentResolver.getType(uri) ?: "video/mp4"
+        if (mime.startsWith("video/") || mime.startsWith("audio/")) {
+          val title = queryDisplayName(uri) ?: uri.lastPathSegment ?: "Phone Media"
+          val kind = if (mime.startsWith("audio/")) "audio" else "video"
+          val streamUrl = LocalMediaServer.registerExternalUri(this, uri, mime, title)
+          UltronBridge.postOpenMedia(streamUrl, title, kind)
+        }
+      }
     }
     if (action == Intent.ACTION_SEND) {
       val mime = intent.type.orEmpty()
@@ -82,6 +102,12 @@ class MainActivity : TauriActivity() {
       }
     }
   }
+
+  private fun queryDisplayName(uri: Uri): String? = runCatching {
+    contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+      if (c.moveToFirst()) c.getString(0) else null
+    }
+  }.getOrNull()
 
   private fun decodeAndShareImage(uri: Uri) {
     io.execute {

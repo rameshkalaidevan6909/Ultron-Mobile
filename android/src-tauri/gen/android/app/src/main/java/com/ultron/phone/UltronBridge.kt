@@ -18,10 +18,17 @@ object UltronBridge {
     @Volatile private var shareText: String? = null
     @Volatile private var shareImage: String? = null
     @Volatile private var quickAction: String? = null
+    @Volatile private var openMediaUrl: String? = null
+    @Volatile private var openMediaTitle: String? = null
+    @Volatile private var openMediaKind: String? = null
     @Volatile private var onEvent: (() -> Unit)? = null
 
     fun setListener(listener: (() -> Unit)?) {
         onEvent = listener
+    }
+
+    fun notifyEvent() {
+        onEvent?.invoke()
     }
 
     fun postAutoListen() {
@@ -46,11 +53,22 @@ object UltronBridge {
         onEvent?.invoke()
     }
 
+    fun postOpenMedia(url: String, title: String, kind: String) {
+        if (url.isBlank()) return
+        openMediaUrl = url
+        openMediaTitle = title.ifBlank { "Phone Media" }
+        openMediaKind = kind
+        onEvent?.invoke()
+    }
+
     data class Pending(
         val autoListen: Boolean,
         val shareText: String?,
         val shareImage: String?,
         val quickAction: String?,
+        val openMediaUrl: String?,
+        val openMediaTitle: String?,
+        val openMediaKind: String?,
     )
 
     @Synchronized
@@ -59,6 +77,9 @@ object UltronBridge {
         val text = shareText.also { shareText = null }
         val img = shareImage.also { shareImage = null }
         val qa = quickAction.also { quickAction = null }
-        return Pending(listen, text, img, qa)
+        val mUrl = openMediaUrl.also { openMediaUrl = null }
+        val mTitle = openMediaTitle.also { openMediaTitle = null }
+        val mKind = openMediaKind.also { openMediaKind = null }
+        return Pending(listen, text, img, qa, mUrl, mTitle, mKind)
     }
 }

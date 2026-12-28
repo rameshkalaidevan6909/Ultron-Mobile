@@ -25,6 +25,7 @@ import { lessons, unlearn, type Lesson } from '../lib/teach';
 import { PERF_PROFILES, type PerfMode } from '../lib/themes';
 import { AutoPilotDeck, type MissionLog } from './AutoPilotDeck';
 import { HoloMediaDeck, HoloMiniPlayer, useUltronMedia } from './MediaDeck';
+import { VlcCinemaPlayer } from './VlcCinemaPlayer';
 import { RichAnswerCard } from './RichAnswerCard';
 import { VoiceRing } from './VoiceRing';
 
@@ -649,6 +650,8 @@ export function PhoneHud(p: {
           </section>
         </div>
       )}
+
+      <VlcCinemaPlayer snap={mediaSnap} sfx={sfxOn} />
 
       {p.locked && (
         <div className="ph-lock" role="dialog" aria-modal="true" aria-label="Ultron Mobile Locked">
