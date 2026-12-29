@@ -6,6 +6,12 @@ export type Notes = { version: string; items: [title: string, text: string][] };
 
 export const NOTES: Notes[] = [
   {
+    version: '1.6.2',
+    items: [
+      ['Floating Mini-Orb Foreground Service Fix', 'Upgraded Floating Mini-Orb to a true Android Foreground Service with REORDER_TASKS permission, Accessibility PilotService instant launch bridge, active FGS BAL exemption, and a native Floating Quick-Menu fallback so tapping the floating icon always opens reliably on Samsung One UI and Android 14 to 16.'],
+    ],
+  },
+  {
     version: '1.6.1',
     items: [
       ['1-Tap Master Access Hub', 'New Access tab and All Access quick button check all 12 Android permissions live, request Mic, Camera, GPS Location, Videos, Audio, Contacts, Calls, and Notifications in one batch, and provide 1-tap guided deep links to Accessibility, Floating Orb Overlay, Unrestricted Battery, OTA Install, Media Sync, and Default Assistant.'],

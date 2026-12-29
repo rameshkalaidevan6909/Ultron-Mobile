@@ -173,7 +173,7 @@ class UltronProPlugin(private val activity: Activity) : Plugin(activity) {
         val svc = Intent(activity, FloatingOrbService::class.java).apply {
             putExtra(FloatingOrbService.EXTRA_COLOR, args.color)
         }
-        activity.startService(svc)
+        ContextCompat.startForegroundService(activity, svc)
         val out = JSObject()
         out.put("granted", true)
         out.put("running", true)

@@ -26,6 +26,10 @@
     <uses-permission android:name="android.permission.READ_CONTACTS" />
     <uses-permission android:name="android.permission.CALL_PHONE" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- Floating Mini-Orb Foreground Service + Move Task To Front on Android 14/15/16 -->
+    <uses-permission android:name="android.permission.REORDER_TASKS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
 
@@ -117,10 +121,15 @@
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|screenLayout|uiMode"
             android:theme="@style/Theme.ultron_phone" />
 
-        <!-- Floating Mini-Orb overlay service -->
+        <!-- Floating Mini-Orb foreground overlay service (unfrozen on Android 14/15/16) -->
         <service
             android:name=".FloatingOrbService"
-            android:exported="false" />
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Floating voice assistant launcher overlay" />
+        </service>
 
         <!-- Quick Settings Tile ("Ask Ultron") -->
         <service
