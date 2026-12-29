@@ -12,6 +12,7 @@ import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
@@ -72,8 +73,43 @@ class PilotService : AccessibilityService() {
     private var bar: LinearLayout? = null
     private val answers = SynchronousQueue<Boolean>()
 
-    override fun onServiceConnected() { on = this }
-    override fun onUnbind(intent: Intent?): Boolean { on = null; halt("Pilot was switched off."); return super.onUnbind(intent) }
+    private var accessibilityBtnCb: android.accessibilityservice.AccessibilityButtonController.AccessibilityButtonCallback? = null
+
+    fun openUltronFromPilot() {
+        UltronBridge.postAutoListen()
+        val launch = Intent(this, MainActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            putExtra(UltronBridge.EXTRA_AUTO_LISTEN, true)
+        }
+        runCatching { startActivity(launch) }
+    }
+
+    override fun onServiceConnected() {
+        on = this
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            runCatching {
+                val cb = object : android.accessibilityservice.AccessibilityButtonController.AccessibilityButtonCallback() {
+                    override fun onClicked(controller: android.accessibilityservice.AccessibilityButtonController) {
+                        openUltronFromPilot()
+                    }
+                }
+                accessibilityBtnCb = cb
+                accessibilityButtonController.registerAccessibilityButtonCallback(cb)
+            }
+        }
+    }
+
+    override fun onUnbind(intent: Intent?): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            accessibilityBtnCb?.let { cb ->
+                runCatching { accessibilityButtonController.unregisterAccessibilityButtonCallback(cb) }
+            }
+            accessibilityBtnCb = null
+        }
+        on = null
+        halt("Pilot was switched off.")
+        return super.onUnbind(intent)
+    }
     override fun onInterrupt() = halt("Android stopped me.")
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         lastEvent = SystemClock.uptimeMillis()

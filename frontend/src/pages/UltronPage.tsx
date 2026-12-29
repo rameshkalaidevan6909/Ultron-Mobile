@@ -103,6 +103,8 @@ export type Settings = {
   textScale?: number;
   appLock?: boolean;
   tacticalHud?: boolean;
+  quickBar?: boolean;
+  statusPill?: boolean;
   orbGestures?: boolean;
   ambientBg?: AmbientBg;
   autoPilot?: boolean;
@@ -136,6 +138,8 @@ const DEFAULTS: Settings = {
   textScale: 1,
   appLock: false,
   tacticalHud: true,
+  quickBar: true,
+  statusPill: true,
   orbGestures: true,
   ambientBg: 'aurora',
   autoPilot: false,
@@ -1166,6 +1170,27 @@ export function UltronPage() {
         if (runId !== runIdRef.current) return;
         abortRef.current = null;
         return resume();
+      }
+      if (
+        onPhone() &&
+        !sharedImage &&
+        /(?:side\s*rail|edge\s*rail|quick\s*(?:bar|rail)|hud\s*rail)/i.test(text)
+      ) {
+        const turnOff = /(?:off|disable|hide|remove|stop|vendam|வேண்டாம்|ஆஃப்)/i.test(text);
+        const turnOn = /(?:on|enable|show|kaattu|ஆன்)/i.test(text);
+        if (turnOff || turnOn) {
+          const next = !turnOff;
+          update({ tacticalHud: next, quickBar: next });
+          const msg = next
+            ? 'Side HUD rail and Quick Actions bar enabled.'
+            : 'Side HUD rail and Quick Actions bar disabled. You can turn them back on anytime in Settings → Look and theme.';
+          say({ role: 'ultron', text: msg });
+          go('speaking');
+          await playBrowser(msg, runId);
+          if (runId !== runIdRef.current) return;
+          abortRef.current = null;
+          return resume();
+        }
       }
       const fuelIntent = onPhone() && !sharedImage && !forcedMission ? parseFuelIntent(text) : null;
       if (fuelIntent) {
@@ -2329,6 +2354,8 @@ export function UltronPage() {
           locked={appLocked}
           onUnlock={unlockApp}
           tacticalHud={settings.tacticalHud}
+          quickBar={settings.quickBar}
+          statusPill={settings.statusPill}
           orbGestures={settings.orbGestures}
           ambientBg={settings.ambientBg}
           orbStyle={settings.orb}

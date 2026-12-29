@@ -54,6 +54,12 @@ it.each([
   ['silent mode podu', { action: 'ringer', text: 'silent' }],
   ['vibration mode vai', { action: 'ringer', text: 'vibrate' }],
   ['do not disturb', { action: 'dnd' }],
+  ['open app youtube', { action: 'open', text: 'youtube' }],
+  ['open whatsapp pannu', { action: 'open', text: 'whatsapp' }],
+  ['whatsapp open', { action: 'open', text: 'whatsapp' }],
+  ['instagram ah open pannu', { action: 'open', text: 'instagram' }],
+  ['யூடியூப் ஓபன் பண்ணு', { action: 'open', text: 'யூடியூப்' }],
+  ['ஓபன் வாட்ஸ்அப்', { action: 'open', text: 'வாட்ஸ்அப்' }],
 ])('%s', (text, want) => expect(said(text)).toEqual(want));
 
 it.each([

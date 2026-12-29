@@ -104,7 +104,7 @@ const RULES: Rule[] = [
   ['(?:put (?:the |my )?phone on |switch to |enable |set )?(silent|vibrate|vibration|normal|ring)(?: mode)?(?: podu| vai| pannu)?', (m) => ({ action: 'ringer', text: /silent/i.test(m[1]) ? 'silent' : /vibrat/i.test(m[1]) ? 'vibrate' : 'normal' })],
   ['(?:turn on |enable |open )?(?:do not disturb|dnd)(?: mode)?(?: on pannu| settings)?', () => ({ action: 'dnd' })],
   // Last, and only when the phone really has such an app: "open the door" goes to the AI.
-  [`(?:open|launch|start) (?:the |my )?${NAME}`, (m) => ({ action: 'open', text: m[1].trim() })],
+  [`(?:open|launch|start|ஓபன்|திற)(?:\\s+(?:pannu|pannunga|பண்ணு|பண்ணுங்க))?\\s+(?:the |my )?(?:app |ஆப் )?${NAME}(?:\\s+(?:pannu|pannunga|panu|podu|பண்ணு|பண்ணுங்க))?`, (m) => ({ action: 'open', text: m[1].trim() })],
   // Offline Tamil & Tanglish mobile quick commands
   [`(?:${LIGHT}|டார்ச்|ஃபிளாஷ்லைட்) (?:on|ஆன்) (?:pannu|pannunga|podu|பண்ணு|போடு)|(?:torch|flashlight) podu`, () => ({ action: 'torch', number: 1 })],
   [`(?:${LIGHT}|டார்ச்|ஃபிளாஷ்லைட்) (?:off|ஆஃப்|ஆப்) (?:pannu|pannunga|பண்ணு)`, () => ({ action: 'torch', number: 0 })],
@@ -119,7 +119,7 @@ const RULES: Rule[] = [
     const s = seconds(m[1], m[2]);
     return s >= 1 && s <= 86400 ? { action: 'timer', number: s } : null;
   }],
-  [`${NAME} (?:open pannu|open pannunga|thira|திற|ஓபன் பண்ணு)`, (m) => ({ action: 'open', text: m[1].trim() })],
+  [`${NAME}(?:\\s+(?:ah|a|ஆப்))?\\s+(?:open(?:\\s+(?:pannu|pannunga|panu|kar|karo|podu))?|thira|thiranthu\\s+vidu|திற|ஓபன்(?:\\s+(?:பண்ணு|பண்ணுங்க))?)`, (m) => ({ action: 'open', text: m[1].trim() })],
 ];
 
 // Not \W: that also strips Hindi/Tamil letters and vowel signs.

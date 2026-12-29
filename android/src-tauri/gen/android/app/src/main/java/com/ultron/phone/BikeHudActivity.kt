@@ -88,6 +88,7 @@ class BikeHudActivity : AppCompatActivity(), LocationListener {
     companion object {
         const val EXTRA_ACCENT = "accent"
         const val EXTRA_BIKE_NAME = "bikeName"
+        const val EXTRA_FROM_LOCKSCREEN = "fromLockScreen"
         private const val REQ_LOC = 5502
     }
 
@@ -95,6 +96,7 @@ class BikeHudActivity : AppCompatActivity(), LocationListener {
     private var locationManager: LocationManager? = null
     private var lastLocation: Location? = null
     private var accentColor: Int = Color.parseColor("#ff2a1f")
+    private var accentHex: String = "#ff2a1f"
     private var bikeName: String = "ULTRON BIKE HUD"
     private var profileIdx = 0
     private var demoMode = false
@@ -116,6 +118,10 @@ class BikeHudActivity : AppCompatActivity(), LocationListener {
                 smoothSpeed += (target - smoothSpeed) * 0.16f
                 if (smoothSpeed > maxSpeed) maxSpeed = smoothSpeed
                 tripKm += smoothSpeed / 3600f * 0.05f
+            } else if (BikeLockScreenService.running && BikeLockScreenService.lastSpeedKmh > 0f && gpsFixes == 0) {
+                smoothSpeed = BikeLockScreenService.lastSpeedKmh
+                maxSpeed = max(maxSpeed, BikeLockScreenService.lastMaxSpeedKmh)
+                tripKm = max(tripKm, BikeLockScreenService.lastTripKm)
             }
             updateCockpit()
             handler.postDelayed(this, 50L)
@@ -125,24 +131,24 @@ class BikeHudActivity : AppCompatActivity(), LocationListener {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Show directly over the Android Lock Screen while riding!
+        // Show directly over the Android Lock Screen while riding (both modern & OEM flags)!
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             setShowWhenLocked(true)
             setTurnScreenOn(true)
-        } else {
-            @Suppress("DEPRECATION")
-            window.addFlags(
-                WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
-                    WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON,
-            )
         }
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        @Suppress("DEPRECATION")
+        window.addFlags(
+            WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or
+                WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,
+        )
 
         val ctrl = WindowCompat.getInsetsController(window, window.decorView)
         ctrl.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         ctrl.hide(WindowInsetsCompat.Type.systemBars())
 
-        intent.getStringExtra(EXTRA_ACCENT)?.let {
+        intent.getStringExtra(EXTRA_ACCENT)?.takeIf { it.isNotBlank() }?.let {
+            accentHex = it
             runCatching { accentColor = Color.parseColor(it) }
         }
         intent.getStringExtra(EXTRA_BIKE_NAME)?.takeIf { it.isNotBlank() }?.let {
@@ -166,43 +172,57 @@ class BikeHudActivity : AppCompatActivity(), LocationListener {
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            setPadding(24, 18, 24, 36)
+            setPadding(12, 16, 12, 34)
         }
         val d = resources.displayMetrics.density
         fun pill(label: String, onClick: (TextView) -> Unit): TextView = TextView(this).apply {
             text = label
             setTextColor(Color.WHITE)
-            textSize = 12f
+            textSize = 11f
             typeface = Typeface.MONOSPACE
-            setPadding((14 * d).toInt(), (9 * d).toInt(), (14 * d).toInt(), (9 * d).toInt())
-            setBackgroundColor(Color.argb(145, 24, 24, 34))
+            setPadding((10 * d).toInt(), (9 * d).toInt(), (10 * d).toInt(), (9 * d).toInt())
+            setBackgroundColor(Color.argb(155, 24, 24, 34))
             val lp = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
             )
-            lp.setMargins((6 * d).toInt(), 0, (6 * d).toInt(), 0)
+            lp.setMargins((4 * d).toInt(), 0, (4 * d).toInt(), 0)
             layoutParams = lp
             setOnClickListener { onClick(this) }
         }
 
-        val profBtn = pill(BikeTelemetryMath.EngineProfile.entries[profileIdx].label) { tv ->
+        val profBtn = pill(BikeTelemetryMath.EngineProfile.entries[profileIdx].label.substringBefore(' ')) { tv ->
             profileIdx = (profileIdx + 1) % BikeTelemetryMath.EngineProfile.entries.size
-            tv.text = BikeTelemetryMath.EngineProfile.entries[profileIdx].label
+            tv.text = BikeTelemetryMath.EngineProfile.entries[profileIdx].label.substringBefore(' ')
         }
-        val demoBtn = pill("TEST SWEEP") { tv ->
+        val demoBtn = pill("DEMO") { tv ->
             demoMode = !demoMode
             if (!demoMode) smoothSpeed = 0f
-            tv.text = if (demoMode) "STOP DEMO" else "TEST SWEEP"
+            tv.text = if (demoMode) "STOP" else "DEMO"
         }
-        val resetBtn = pill("RESET TRIP") {
+        val lockBtn = pill(if (BikeLockScreenService.running) "LOCK:ON" else "LOCK:OFF") { tv ->
+            if (BikeLockScreenService.running) {
+                BikeLockScreenService.stop(this)
+                tv.text = "LOCK:OFF"
+                tv.setTextColor(Color.argb(190, 255, 255, 255))
+            } else {
+                BikeLockScreenService.start(this, bikeName, accentHex)
+                tv.text = "LOCK:ON"
+                tv.setTextColor(Color.parseColor("#4be08a"))
+            }
+        }.apply {
+            if (BikeLockScreenService.running) setTextColor(Color.parseColor("#4be08a"))
+        }
+        val resetBtn = pill("RESET") {
             tripKm = 0f
             maxSpeed = 0f
             startMs = System.currentTimeMillis()
         }
-        val closeBtn = pill("EXIT HUD") { finish() }
+        val closeBtn = pill("EXIT") { finish() }
 
         bar.addView(profBtn)
         bar.addView(demoBtn)
+        bar.addView(lockBtn)
         bar.addView(resetBtn)
         bar.addView(closeBtn)
 

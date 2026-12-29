@@ -6,6 +6,15 @@ export type Notes = { version: string; items: [title: string, text: string][] };
 
 export const NOTES: Notes[] = [
   {
+    version: '1.6.3',
+    items: [
+      ['Smart Offline App Launcher (Tamil, Tanglish and English)', 'Fixed "Open <app>" commands not opening apps: added 35+ Tamil/Tanglish/English app aliases (WhatsApp, YouTube, Instagram, Play Store, GPay, PhonePe, My Files, Maps, Camera, etc.), space-insensitive and typo-tolerant matching, natural Tamil/Tanglish open phrases, and Accessibility launch fallback.'],
+      ['True Lock-Screen Bike Speedometer and Tachometer Guardian', 'Added a dedicated BikeLockScreenService that automatically displays the full-screen Speedometer and RPM cockpit over the Android Lock Screen when locking or waking the phone, plus a live Lock-Screen notification card and an Auto-Show on Lock Screen toggle in Bike HUD and Access Hub.'],
+      ['Side Rail and HUD Disable Options', 'Added dedicated switches in Settings -> Look and theme -> Pro HUD Studio to disable Side / Edge HUD Rail, Quick Actions Rail, and Top Status Pill, plus a 1-tap shortcut in Pro Mobile and Security to disable the Floating Mini-Orb or Android Side Accessibility Shortcut.'],
+      ['Accessibility Floating Button and Floating Orb Tap Fix', 'Wired Android Accessibility floating shortcut button (flagRequestAccessibilityButton + AccessibilityButtonCallback) directly to open Ultron Mobile with auto-listen, and cleaned up conflicting launch flags in FloatingOrbService.'],
+    ],
+  },
+  {
     version: '1.6.2',
     items: [
       ['Floating Mini-Orb Foreground Service Fix', 'Upgraded Floating Mini-Orb to a true Android Foreground Service with REORDER_TASKS permission, Accessibility PilotService instant launch bridge, active FGS BAL exemption, and a native Floating Quick-Menu fallback so tapping the floating icon always opens reliably on Samsung One UI and Android 14 to 16.'],

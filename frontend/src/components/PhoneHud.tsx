@@ -206,6 +206,8 @@ export function PhoneHud(p: {
   locked?: boolean;
   onUnlock?: () => void;
   tacticalHud?: boolean;
+  quickBar?: boolean;
+  statusPill?: boolean;
   orbGestures?: boolean;
   ambientBg?: AmbientBg;
   orbStyle?: OrbStyle;
@@ -395,68 +397,70 @@ export function PhoneHud(p: {
         </div>
       )}
 
-      <div className={`ph-island-wrap ${islandExpanded ? 'expanded' : ''}`}>
-        <button
-          type="button"
-          className={`ph-island ph-island-${phase} ${islandToast ? 'toast' : ''}`}
-          onClick={() => {
-            haptic(10);
-            playSfx('tap', sfxOn);
-            if (phase !== 'idle') p.onCore();
-            else if (p.runningMission || p.autoPilot) p.onSheet('autopilot');
-            else if (playingTitle) p.onSheet('media');
-            else p.onCyclePersona?.();
-          }}
-          aria-label="Live status pill"
-        >
-          {islandToast ? (
-            <span className="ph-isl-txt">{islandToast}</span>
-          ) : p.runningMission ? (
-            <>
-              <span className="ph-isl-spin" aria-hidden />
-              <span className="ph-isl-txt">⚡ {p.runningMission.slice(0, 20)}</span>
-            </>
-          ) : phase === 'listening' ? (
-            <>
-              <span className="ph-isl-bars" aria-hidden><i /><i /><i /><i /></span>
-              <span className="ph-isl-txt">Listening…</span>
-              <span className="ph-isl-stop"><Square size={10} fill="currentColor" /></span>
-            </>
-          ) : phase === 'thinking' ? (
-            <>
-              <span className="ph-isl-spin" aria-hidden />
-              <span className="ph-isl-txt">{p.local ? 'Local AI…' : 'Thinking…'}</span>
-              <span className="ph-isl-stop"><Square size={10} fill="currentColor" /></span>
-            </>
-          ) : phase === 'speaking' ? (
-            <>
-              <span className="ph-isl-bars warm" aria-hidden><i /><i /><i /><i /></span>
-              <span className="ph-isl-txt">Speaking</span>
-              <span className="ph-isl-stop"><Square size={10} fill="currentColor" /></span>
-            </>
-          ) : p.pilot || p.autoPilot ? (
-            <>
-              <span className="ph-isl-dot on" />
-              <span className="ph-isl-txt">⚡ AutoPilot Active</span>
-            </>
-          ) : p.vision ? (
-            <>
-              <span className="ph-isl-dot on" />
-              <span className="ph-isl-txt">Vision Live</span>
-            </>
-          ) : playingTitle ? (
-            <>
-              <span className="ph-isl-bars warm" aria-hidden><i /><i /><i /><i /></span>
-              <span className="ph-isl-txt">♪ {playingTitle.slice(0, 22)}</span>
-            </>
-          ) : (
-            <>
-              <span className={`ph-isl-dot ${p.linked ? 'on' : ''}`} />
-              <span className="ph-isl-txt">{activePersona.short} · Ready</span>
-            </>
-          )}
-        </button>
-      </div>
+      {p.statusPill !== false && (
+        <div className={`ph-island-wrap ${islandExpanded ? 'expanded' : ''}`}>
+          <button
+            type="button"
+            className={`ph-island ph-island-${phase} ${islandToast ? 'toast' : ''}`}
+            onClick={() => {
+              haptic(10);
+              playSfx('tap', sfxOn);
+              if (phase !== 'idle') p.onCore();
+              else if (p.runningMission || p.autoPilot) p.onSheet('autopilot');
+              else if (playingTitle) p.onSheet('media');
+              else p.onCyclePersona?.();
+            }}
+            aria-label="Live status pill"
+          >
+            {islandToast ? (
+              <span className="ph-isl-txt">{islandToast}</span>
+            ) : p.runningMission ? (
+              <>
+                <span className="ph-isl-spin" aria-hidden />
+                <span className="ph-isl-txt">⚡ {p.runningMission.slice(0, 20)}</span>
+              </>
+            ) : phase === 'listening' ? (
+              <>
+                <span className="ph-isl-bars" aria-hidden><i /><i /><i /><i /></span>
+                <span className="ph-isl-txt">Listening…</span>
+                <span className="ph-isl-stop"><Square size={10} fill="currentColor" /></span>
+              </>
+            ) : phase === 'thinking' ? (
+              <>
+                <span className="ph-isl-spin" aria-hidden />
+                <span className="ph-isl-txt">{p.local ? 'Local AI…' : 'Thinking…'}</span>
+                <span className="ph-isl-stop"><Square size={10} fill="currentColor" /></span>
+              </>
+            ) : phase === 'speaking' ? (
+              <>
+                <span className="ph-isl-bars warm" aria-hidden><i /><i /><i /><i /></span>
+                <span className="ph-isl-txt">Speaking</span>
+                <span className="ph-isl-stop"><Square size={10} fill="currentColor" /></span>
+              </>
+            ) : p.pilot || p.autoPilot ? (
+              <>
+                <span className="ph-isl-dot on" />
+                <span className="ph-isl-txt">⚡ AutoPilot Active</span>
+              </>
+            ) : p.vision ? (
+              <>
+                <span className="ph-isl-dot on" />
+                <span className="ph-isl-txt">Vision Live</span>
+              </>
+            ) : playingTitle ? (
+              <>
+                <span className="ph-isl-bars warm" aria-hidden><i /><i /><i /><i /></span>
+                <span className="ph-isl-txt">♪ {playingTitle.slice(0, 22)}</span>
+              </>
+            ) : (
+              <>
+                <span className={`ph-isl-dot ${p.linked ? 'on' : ''}`} />
+                <span className="ph-isl-txt">{activePersona.short} · Ready</span>
+              </>
+            )}
+          </button>
+        </div>
+      )}
 
       <header className="ph-top">
         <div className="ph-id">
@@ -543,7 +547,7 @@ export function PhoneHud(p: {
 
       {!p.vision && <HoloMiniPlayer onOpen={() => p.onSheet('media')} sfx={sfxOn} />}
 
-      {!p.vision && (
+      {!p.vision && p.quickBar !== false && (
         <div className="ph-ideas ph-quick" aria-label="Mobile quick actions">
           <button className={p.autoPilot || p.pilot ? 'on' : ''} onClick={() => (haptic(10), playSfx('tap', sfxOn), p.onSheet('autopilot'))}><Zap size={15} aria-hidden /> {p.autoPilot ? 'AutoPilot ON' : 'AutoPilot'}</button>
           <button className={mediaSnap.playing ? 'on' : ''} onClick={() => (haptic(10), playSfx('tap', sfxOn), p.onSheet('media'))}><Disc3 size={15} aria-hidden /> Media</button>

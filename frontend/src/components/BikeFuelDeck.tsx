@@ -1,5 +1,5 @@
-import { useState, type FormEvent } from 'react';
-import { Check, Copy, Droplets, Fuel, Gauge, IndianRupee, Plus, Trash2 } from 'lucide-react';
+import { useEffect, useState, type FormEvent } from 'react';
+import { Check, Copy, Droplets, Fuel, Gauge, IndianRupee, Lock, Plus, ShieldCheck, Trash2 } from 'lucide-react';
 import {
   addFuelEntry,
   computeFuelStats,
@@ -8,7 +8,8 @@ import {
   updateBikeProfile,
   type BikeFuelState,
 } from '../lib/fuelTracker';
-import { launchBikeHud } from '../lib/pro';
+import { onPhone } from '../lib/phone';
+import { getBikeHudState, launchBikeHud, openAccessSetting, setBikeLockHud } from '../lib/pro';
 import { playSfx } from '../lib/sfx';
 
 export function BikeFuelDeck({ sfx = true, accent = '#ff2a1f' }: { sfx?: boolean; accent?: string }) {
@@ -22,6 +23,23 @@ export function BikeFuelDeck({ sfx = true, accent = '#ff2a1f' }: { sfx?: boolean
   const [editingBike, setEditingBike] = useState(false);
   const [bikeDraft, setBikeDraft] = useState(state.bikeName);
   const [copied, setCopied] = useState(false);
+  const [lockHudOn, setLockHudOn] = useState(false);
+  const [canFullScreen, setCanFullScreen] = useState(true);
+
+  useEffect(() => {
+    const sync = () => {
+      void getBikeHudState().then((st) => {
+        setLockHudOn(st.running);
+        setCanFullScreen(st.canFullScreenIntent);
+      });
+    };
+    sync();
+    const onVis = () => {
+      if (!document.hidden) sync();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => document.removeEventListener('visibilitychange', onVis);
+  }, []);
 
   const stats = computeFuelStats(state.entries);
 
@@ -79,6 +97,13 @@ export function BikeFuelDeck({ sfx = true, accent = '#ff2a1f' }: { sfx?: boolean
     setState(removeFuelEntry(id));
   };
 
+  const onToggleLockHud = async () => {
+    playSfx('tap', sfx);
+    const res = await setBikeLockHud(!lockHudOn, state.bikeName, accent);
+    setLockHudOn(res.running);
+    setCanFullScreen(res.canFullScreenIntent);
+  };
+
   const onCopyReport = () => {
     const lines = [
       `${state.bikeName} — Petrol & Mileage Report`,
@@ -134,7 +159,7 @@ export function BikeFuelDeck({ sfx = true, accent = '#ff2a1f' }: { sfx?: boolean
         className="bf-hud-launch"
         onClick={() => {
           playSfx('wake', sfx);
-          void launchBikeHud(state.bikeName, accent);
+          void launchBikeHud(state.bikeName, accent, true).then(() => setLockHudOn(true));
         }}
       >
         <span className="bf-hud-ico"><Gauge size={22} /></span>
@@ -144,6 +169,20 @@ export function BikeFuelDeck({ sfx = true, accent = '#ff2a1f' }: { sfx?: boolean
         </span>
         <span className="bf-hud-go">LAUNCH</span>
       </button>
+
+      {onPhone() && (
+        <div className="bf-lock-row">
+          <button type="button" className={`bf-lock-btn ${lockHudOn ? 'on' : ''}`} onClick={() => void onToggleLockHud()}>
+            <Lock size={14} />
+            <span>{lockHudOn ? 'Auto-Show on Lock Screen: ARMED ✓' : 'Auto-Show on Lock Screen: OFF'}</span>
+          </button>
+          {!canFullScreen && (
+            <button type="button" className="bf-lock-perm" onClick={() => void openAccessSetting('fullscreen')}>
+              <ShieldCheck size={14} /> Allow Lock-Screen Display
+            </button>
+          )}
+        </div>
+      )}
 
       {/* 4 Telemetry KPI Cards */}
       <div className="bf-kpis">
@@ -288,6 +327,10 @@ const FUEL_CSS = `
 .bf-hud-copy b{display:block;font-size:13.5px;line-height:1.25}
 .bf-hud-copy small{display:block;font-size:11px;color:rgba(255,255,255,.76);margin-top:2px;line-height:1.3}
 .bf-hud-go{flex:none;padding:5px 10px;border-radius:10px;background:var(--acc);color:#fff;font:700 10.5px "JetBrains Mono Variable",monospace;letter-spacing:.06em}
+.bf-lock-row{display:flex;gap:8px;flex-wrap:wrap}
+.bf-lock-btn{flex:1;min-width:170px;display:inline-flex;align-items:center;justify-content:center;gap:6px;height:36px;padding:0 12px;border-radius:12px;border:1px solid var(--edge);background:rgba(255,255,255,.05);color:var(--muted);font:600 12px var(--hud-font,"Geist Variable",sans-serif)}
+.bf-lock-btn.on{border-color:rgba(75,224,138,.65);background:rgba(75,224,138,.14);color:#7cf0ac}
+.bf-lock-perm{flex:none;display:inline-flex;align-items:center;gap:5px;height:36px;padding:0 12px;border-radius:12px;border:1px solid color-mix(in srgb,var(--acc) 70%,#fff);background:color-mix(in srgb,var(--acc) 22%,transparent);color:#fff;font:600 12px var(--hud-font,"Geist Variable",sans-serif)}
 .bf-kpis{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .bf-kpi{padding:11px 12px;border-radius:15px;border:1px solid var(--edge);background:rgba(255,255,255,.04);display:flex;flex-direction:column;gap:2px}
 .bf-kpi.acc{border-color:color-mix(in srgb,var(--acc) 70%,#fff);background:color-mix(in srgb,var(--acc) 16%,rgba(0,0,0,.25))}

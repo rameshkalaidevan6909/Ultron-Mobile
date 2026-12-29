@@ -4,7 +4,7 @@ import { cloudNames, errorText, openKeyPage } from '../lib/brain';
 import { AMBIENT_BGS, AMBIENT_BG_KEYS, resolveAmbientBg } from '../lib/hudCores';
 import type { PhoneLink } from '../lib/phone';
 import { PERSONAS, PERSONA_KEYS, resolvePersona } from '../lib/personas';
-import { authenticateBiometric, getFloatingOrbState, isBiometricAvailable, openAssistantSettings, setFloatingOrb } from '../lib/pro';
+import { authenticateBiometric, getFloatingOrbState, isBiometricAvailable, openAccessSetting, openAssistantSettings, setFloatingOrb } from '../lib/pro';
 import { NOTES, type Notes } from '../lib/releaseNotes';
 import type { License } from '../lib/license';
 import { FONTS, FONT_KEYS, PERF_PROFILES, resolveFont, type PerfMode, type ThemeDef } from '../lib/themes';
@@ -356,7 +356,9 @@ export function PhoneSettings(p: Props) {
               </label>
               <Card>
                 <Switch name="Sci-Fi Sound FX" now="Futuristic chimes on orb tap, listen and send" on={s.sfx !== false} onFlip={(on) => update({ sfx: on })} />
-                <Switch name="Tactical HUD Telemetry" now="Iron-Man style corner brackets with clock, battery, core FPS and AI latency" on={s.tacticalHud !== false} onFlip={(on) => update({ tacticalHud: on })} />
+                <Switch name="Side / Edge HUD Rail" now="Iron-Man corner telemetry rail (clock, battery, FPS, latency) — turn OFF to hide" on={s.tacticalHud !== false} onFlip={(on) => update({ tacticalHud: on })} />
+                <Switch name="Quick Actions Rail" now="Horizontal quick buttons strip above input bar — turn OFF for minimal screen" on={s.quickBar !== false} onFlip={(on) => update({ quickBar: on })} />
+                <Switch name="Top Status Pill" now="Floating Dynamic Island pill at top — turn OFF to hide" on={s.statusPill !== false} onFlip={(on) => update({ statusPill: on })} />
                 <Switch name="One-Hand Orb Gestures" now="Swipe orb: Up Chat · Left Camera · Right Persona · Down Brief" on={s.orbGestures !== false} onFlip={(on) => update({ orbGestures: on })} />
               </Card>
             </fieldset>
@@ -408,7 +410,7 @@ export function PhoneSettings(p: Props) {
               />
               <Switch
                 name="Floating Mini-Orb"
-                now="Draggable Ultron chat-head over any app (tap to talk, long-press to close)"
+                now="Draggable Ultron side-edge floating icon over any app (turn OFF to disable)"
                 on={orbOn}
                 onFlip={(on) => void flipFloatingOrb(on)}
               />
@@ -421,6 +423,16 @@ export function PhoneSettings(p: Props) {
             </Card>
             {proNote && <p className="jv-hint" role="status">{proNote}</p>}
             <Card>
+              <Row
+                name="Side Floating Accessibility Shortcut"
+                now="Disable or customize Android’s floating Ultron Pilot button on the screen edge"
+                onClick={() => void openAccessSetting('accessibility')}
+              />
+              <Row
+                name="Lock-Screen Speedometer Display"
+                now="Allow full-screen Bike Speedometer & RPM directly over your Lock Screen"
+                onClick={() => void openAccessSetting('fullscreen')}
+              />
               <Row
                 name="Set as Default Assistant"
                 now="Launch Ultron Mobile when holding the Power button or swiping the corner"

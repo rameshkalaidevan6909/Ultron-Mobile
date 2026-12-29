@@ -30,6 +30,8 @@
     <uses-permission android:name="android.permission.REORDER_TASKS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- Lock-Screen Bike Speedometer & Tachometer Full-Screen Intent -->
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
 
@@ -117,9 +119,20 @@
             android:exported="false"
             android:launchMode="singleTop"
             android:showWhenLocked="true"
+            android:showOnLockScreen="true"
             android:turnScreenOn="true"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|screenLayout|uiMode"
             android:theme="@style/Theme.ultron_phone" />
+
+        <!-- Bike Lock-Screen Speedometer Guardian Service -->
+        <service
+            android:name=".BikeLockScreenService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Live GPS bike speedometer and lock-screen cockpit telemetry" />
+        </service>
 
         <!-- Floating Mini-Orb foreground overlay service (unfrozen on Android 14/15/16) -->
         <service

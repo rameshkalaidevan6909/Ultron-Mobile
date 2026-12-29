@@ -125,15 +125,7 @@ class FloatingOrbService : Service() {
     }
 
     private fun buildLaunchIntent(): Intent = Intent(this, MainActivity::class.java).apply {
-        action = Intent.ACTION_MAIN
-        addCategory(Intent.CATEGORY_LAUNCHER)
-        addFlags(
-            Intent.FLAG_ACTIVITY_NEW_TASK or
-                Intent.FLAG_ACTIVITY_SINGLE_TOP or
-                Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
-                Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED,
-        )
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         putExtra(UltronBridge.EXTRA_AUTO_LISTEN, true)
     }
 
@@ -182,10 +174,10 @@ class FloatingOrbService : Service() {
         // 1) If Accessibility PilotService is running, it has unconditional system BAL exemption on every OEM.
         val pilot = PilotService.on
         if (pilot != null) {
-            runCatching { pilot.startActivity(launch) }
+            pilot.openUltronFromPilot()
         }
 
-        // 2) Move existing Ultron task directly to foreground (now backed by REORDER_TASKS permission).
+        // 2) Move existing Ultron task directly to foreground (backed by REORDER_TASKS permission).
         runCatching {
             val am = getSystemService(ACTIVITY_SERVICE) as ActivityManager
             am.appTasks.firstOrNull()?.moveToFront()
@@ -194,27 +186,26 @@ class FloatingOrbService : Service() {
         // 3) Direct startActivity() from our active Foreground Service with SYSTEM_ALERT_WINDOW BAL exemption.
         runCatching { startActivity(launch) }
 
-        // 4) Fallback at 240ms: dual-opt-in PendingIntent + package launcher intent.
+        // 4) Fallback at 220ms: dual-opt-in PendingIntent + package launcher intent.
         mainHandler.postDelayed({
             if (!UltronBridge.appForeground) {
                 sendDualOptInPendingIntent(launch)
                 runCatching {
                     val pkgLaunch = packageManager.getLaunchIntentForPackage(packageName)?.apply {
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                         putExtra(UltronBridge.EXTRA_AUTO_LISTEN, true)
                     }
                     if (pkgLaunch != null) startActivity(pkgLaunch)
                 }
             }
-        }, 240L)
+        }, 220L)
 
-        // 5) Fallback at 650ms: if an OEM (e.g. Samsung Battery Restriction / MIUI popup lock) still blocked launch,
-        // pop up an instant native floating quick-action bar right on screen so the tap ALWAYS responds visibly!
+        // 5) Fallback at 520ms: pop up a focusable native floating quick-action bar right on screen!
         mainHandler.postDelayed({
             if (!UltronBridge.appForeground) {
                 showQuickMenu()
             }
-        }, 650L)
+        }, 520L)
     }
 
     private fun dismissQuickMenu() {
@@ -264,6 +255,7 @@ class FloatingOrbService : Service() {
             runCatching { startActivity(buildLaunchIntent()) }
         })
         box.addView(item("Bike Speedometer HUD") {
+            runCatching { BikeLockScreenService.start(this, BikeLockScreenService.currentBikeName, BikeLockScreenService.currentAccent) }
             val bike = Intent(this, BikeHudActivity::class.java).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             }

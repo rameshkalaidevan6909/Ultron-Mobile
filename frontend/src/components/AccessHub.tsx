@@ -55,7 +55,8 @@ const RUNTIME_ITEMS: RuntimeItem[] = [
 const SPECIAL_ITEMS: SpecialItem[] = [
   { key: 'accessibility', target: 'accessibility', label: 'Auto-Pilot Accessibility', desc: 'Lets Ultron tap, type & drive apps for you', icon: Zap },
   { key: 'overlay', target: 'overlay', label: 'Floating Mini-Orb Overlay', desc: 'Draw Ultron orb on top of other apps', icon: Layers },
-  { key: 'battery', target: 'battery', label: 'Unrestricted Battery', desc: 'Stops Samsung/Android from killing Orb or Mic', icon: BatteryCharging },
+  { key: 'fullScreenIntent', target: 'fullscreen', label: 'Lock-Screen Speedometer', desc: 'Show full-screen Bike Speedometer & RPM directly over Lock Screen', icon: ShieldCheck },
+  { key: 'battery', target: 'battery', label: 'Unrestricted Battery', desc: 'Stops Samsung/Android from killing Orb, Mic or Bike HUD', icon: BatteryCharging },
   { key: 'installApks', target: 'install', label: 'Install Self-Upgrades', desc: '1-tap permission-gated OTA APK upgrades', icon: Download },
   { key: 'notifListener', target: 'notiflistener', label: 'System Media Sync', desc: 'Read Spotify / YT Music song titles & album art', icon: Bell },
 ];
@@ -73,6 +74,7 @@ const INITIAL: AccessStatus = {
   battery: false,
   notifListener: false,
   installApks: false,
+  fullScreenIntent: false,
 };
 
 export function AccessHub({ sfx = true }: { sfx?: boolean }) {
@@ -135,7 +137,7 @@ export function AccessHub({ sfx = true }: { sfx?: boolean }) {
       await openAccessSetting(nextSpecial.target);
       return;
     }
-    setTip('All 12 Ultron accesses are enabled!');
+    setTip(`All ${totalCount} Ultron accesses are enabled!`);
   };
 
   return (
@@ -164,7 +166,7 @@ export function AccessHub({ sfx = true }: { sfx?: boolean }) {
                 ? `Grant All ${runtimeMissing.length} Permissions Now`
                 : nextSpecial
                   ? `Enable Next: ${nextSpecial.label}`
-                  : 'All 12 Accesses Active ✓'}
+                  : `All ${totalCount} Accesses Active ✓`}
             </button>
             <button type="button" className="ah-sec" onClick={() => void openAccessSetting('appinfo')}>
               App Info

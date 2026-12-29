@@ -94,6 +94,14 @@ class ExternalUrlArgs {
 class BikeHudArgs {
     var accent: String = "#ff2a1f"
     var bikeName: String = "My Bike"
+    var lockScreen: Boolean = true
+}
+
+@InvokeArg
+class BikeLockHudArgs {
+    var enabled: Boolean = true
+    var accent: String = "#ff2a1f"
+    var bikeName: String = "My Bike"
 }
 
 @InvokeArg
@@ -580,16 +588,53 @@ class UltronProPlugin(private val activity: Activity) : Plugin(activity) {
     @Command
     fun launchbikehud(invoke: Invoke) {
         val args = invoke.parseArgs(BikeHudArgs::class.java)
+        val accent = args.accent.ifBlank { "#ff2a1f" }
+        val bikeName = args.bikeName.ifBlank { "My Bike" }
+        if (args.lockScreen) {
+            runCatching { BikeLockScreenService.start(activity, bikeName, accent) }
+        }
         val ok = runCatching {
             val intent = Intent(activity, BikeHudActivity::class.java).apply {
-                putExtra(BikeHudActivity.EXTRA_ACCENT, args.accent.ifBlank { "#ff2a1f" })
-                putExtra(BikeHudActivity.EXTRA_BIKE_NAME, args.bikeName.ifBlank { "My Bike" })
+                putExtra(BikeHudActivity.EXTRA_ACCENT, accent)
+                putExtra(BikeHudActivity.EXTRA_BIKE_NAME, bikeName)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             }
             activity.startActivity(intent)
             true
         }.getOrDefault(false)
-        invoke.resolve(JSObject().apply { put("ok", ok) })
+        invoke.resolve(JSObject().apply {
+            put("ok", ok)
+            put("lockScreenRunning", BikeLockScreenService.running)
+            put("canFullScreenIntent", BikeLockScreenService.canUseFullScreenIntent(activity))
+        })
+    }
+
+    @Command
+    fun bikehudstate(invoke: Invoke) {
+        invoke.resolve(JSObject().apply {
+            put("running", BikeLockScreenService.running)
+            put("canFullScreenIntent", BikeLockScreenService.canUseFullScreenIntent(activity))
+        })
+    }
+
+    @Command
+    fun setbikelockhud(invoke: Invoke) {
+        val args = invoke.parseArgs(BikeLockHudArgs::class.java)
+        if (args.enabled) {
+            runCatching {
+                BikeLockScreenService.start(
+                    activity,
+                    args.bikeName.ifBlank { "My Bike" },
+                    args.accent.ifBlank { "#ff2a1f" },
+                )
+            }
+        } else {
+            BikeLockScreenService.stop(activity)
+        }
+        invoke.resolve(JSObject().apply {
+            put("running", BikeLockScreenService.running)
+            put("canFullScreenIntent", BikeLockScreenService.canUseFullScreenIntent(activity))
+        })
     }
 
     private fun allRuntimePermissions(): Array<String> {
@@ -645,6 +690,7 @@ class UltronProPlugin(private val activity: Activity) : Plugin(activity) {
             put("battery", isBatteryUnrestricted())
             put("notifListener", hasNotificationAccess())
             put("installApks", canInstallPackages())
+            put("fullScreenIntent", BikeLockScreenService.canUseFullScreenIntent(activity))
         }
         invoke.resolve(out)
     }
@@ -679,6 +725,11 @@ class UltronProPlugin(private val activity: Activity) : Plugin(activity) {
                     Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, pkgUri)
                 } else {
                     Intent(Settings.ACTION_SECURITY_SETTINGS)
+                }
+                "fullscreen" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, pkgUri)
+                } else {
+                    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, activity.packageName)
                 }
                 "assistant" -> Intent(Settings.ACTION_VOICE_INPUT_SETTINGS)
                 "vpn" -> Intent(Settings.ACTION_VPN_SETTINGS)

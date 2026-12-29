@@ -177,10 +177,25 @@ export const launchVpnApp = (): Promise<{ ok: boolean; action: string; name: str
         .then((r) => ({ ok: !!r.ok, action: r.action ?? '', name: r.name ?? '' }), () => ({ ok: false, action: '', name: '' }))
     : Promise.resolve({ ok: false, action: '', name: '' });
 
-export const launchBikeHud = (bikeName = 'My Bike', accent = '#ff2a1f'): Promise<boolean> =>
+export type BikeHudState = {
+  running: boolean;
+  canFullScreenIntent: boolean;
+};
+
+export const launchBikeHud = (bikeName = 'My Bike', accent = '#ff2a1f', lockScreen = true): Promise<boolean> =>
   onPhone()
-    ? invoke<{ ok?: boolean }>('plugin:ultronpro|launchbikehud', { bikeName, accent }).then((r) => !!r.ok, () => false)
+    ? invoke<{ ok?: boolean }>('plugin:ultronpro|launchbikehud', { bikeName, accent, lockScreen }).then((r) => !!r.ok, () => false)
     : Promise.resolve(false);
+
+export const getBikeHudState = (): Promise<BikeHudState> =>
+  onPhone()
+    ? invoke<BikeHudState>('plugin:ultronpro|bikehudstate').catch(() => ({ running: false, canFullScreenIntent: true }))
+    : Promise.resolve({ running: false, canFullScreenIntent: true });
+
+export const setBikeLockHud = (enabled: boolean, bikeName = 'My Bike', accent = '#ff2a1f'): Promise<BikeHudState> =>
+  onPhone()
+    ? invoke<BikeHudState>('plugin:ultronpro|setbikelockhud', { enabled, bikeName, accent }).catch(() => ({ running: false, canFullScreenIntent: true }))
+    : Promise.resolve({ running: enabled, canFullScreenIntent: true });
 
 export type AccessStatus = {
   mic: boolean;
@@ -195,6 +210,7 @@ export type AccessStatus = {
   battery: boolean;
   notifListener: boolean;
   installApks: boolean;
+  fullScreenIntent: boolean;
 };
 
 const EMPTY_ACCESS: AccessStatus = {
@@ -210,6 +226,7 @@ const EMPTY_ACCESS: AccessStatus = {
   battery: false,
   notifListener: false,
   installApks: false,
+  fullScreenIntent: false,
 };
 
 export const getAccessStatus = (): Promise<AccessStatus> =>
@@ -229,6 +246,7 @@ export type AccessTarget =
   | 'battery'
   | 'notiflistener'
   | 'install'
+  | 'fullscreen'
   | 'assistant'
   | 'vpn'
   | 'appinfo';

@@ -153,18 +153,41 @@ class CommandPlugin(private val activity: Activity) : Plugin(activity) {
         }
     }
 
-    private fun go(intent: Intent) = activity.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    private fun go(intent: Intent) {
+        val flagged = intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        try {
+            activity.startActivity(flagged)
+        } catch (e: Exception) {
+            val pilot = PilotService.on
+            if (pilot != null) {
+                pilot.startActivity(flagged)
+            } else {
+                throw e
+            }
+        }
+    }
 
-    /** Only an app whose name is that, or starts with it: "open the door" is not for us. */
+    /** Smart offline app launcher supporting English, Tamil script, Tanglish aliases, partial prefixes, and STT typos. */
     private fun open(name: String): String? {
         val pm = activity.packageManager
-        val want = name.trim().lowercase()
-        if (want.length < 2) return null
-        val apps = pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
-            .map { it.loadLabel(pm).toString() to it.activityInfo.packageName }
-        val (label, id) = apps.firstOrNull { it.first.lowercase() == want } ?: apps.filter { it.first.lowercase().startsWith("$want ") }.minByOrNull { it.first.length } ?: return null
-        go(pm.getLaunchIntentForPackage(id) ?: return null)
-        return "Opening $label."
+        val resolved = pm.queryIntentActivities(
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),
+            0,
+        )
+        val apps = resolved.mapNotNull { info ->
+            val pkg = info.activityInfo?.packageName ?: return@mapNotNull null
+            val cls = info.activityInfo?.name ?: return@mapNotNull null
+            val label = info.loadLabel(pm)?.toString()?.trim().orEmpty().ifBlank { pkg }
+            InstalledApp(label = label, pkg = pkg, activityName = cls)
+        }
+        val match = AppMatcher.find(name, apps) ?: return null
+        val launch = pm.getLaunchIntentForPackage(match.pkg)
+            ?: Intent(Intent.ACTION_MAIN)
+                .addCategory(Intent.CATEGORY_LAUNCHER)
+                .setClassName(match.pkg, match.activityName)
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+        go(launch)
+        return "Opening ${match.label}."
     }
 
     private fun key(code: Int) {
