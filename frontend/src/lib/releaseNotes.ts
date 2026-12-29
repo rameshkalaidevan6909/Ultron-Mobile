@@ -6,6 +6,12 @@ export type Notes = { version: string; items: [title: string, text: string][] };
 
 export const NOTES: Notes[] = [
   {
+    version: '1.6.4',
+    items: [
+      ['Fixed All Access, Speed HUD and Pro Controls Not Responding', 'Registered all 26 UltronPro native commands and live event listeners in the Tauri 2 capability manifest (build.rs) so Grant All Permissions, every Android System Switch deep link, Lock-Screen Bike Speedometer HUD, Ultron Cinema Media Scanner, Online Video Search, Auto-VPN Shield, and live voice captions all respond immediately on tap.'],
+    ],
+  },
+  {
     version: '1.6.3',
     items: [
       ['Smart Offline App Launcher (Tamil, Tanglish and English)', 'Fixed "Open <app>" commands not opening apps: added 35+ Tamil/Tanglish/English app aliases (WhatsApp, YouTube, Instagram, Play Store, GPay, PhonePe, My Files, Maps, Camera, etc.), space-insensitive and typo-tolerant matching, natural Tamil/Tanglish open phrases, and Accessibility launch fallback.'],

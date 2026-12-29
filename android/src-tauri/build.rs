@@ -12,7 +12,19 @@ fn main() {
     };
     tauri_build::try_build(
         tauri_build::Attributes::new()
-            .plugin("ultronvoice", plugin(&["listen", "speak", "stop", "qr"]))
+            .plugin(
+                "ultronvoice",
+                plugin(&[
+                    "listen",
+                    "speak",
+                    "stop",
+                    "qr",
+                    "registerListener",
+                    "register_listener",
+                    "removeListener",
+                    "remove_listener",
+                ]),
+            )
             .plugin(
                 "ultronbrain",
                 plugin(&[
@@ -33,7 +45,41 @@ fn main() {
             .plugin("ultronpilot", plugin(&["state", "allow", "fly", "halt", "learn", "replay", "lessons", "unlearn"]))
             .plugin("ultroncommand", plugin(&["run", "lookup"]))
             .plugin("ultronupdate", plugin(&["state", "get", "install"]))
-            .plugin("ultronpro", plugin(&["overlay", "overlaystate", "auth", "biometricavailable", "consumepending", "openassistantsettings", "mediastate", "mediacontrol", "opennotifsettings"])),
+            .plugin(
+                "ultronpro",
+                plugin(&[
+                    "overlay",
+                    "overlaystate",
+                    "auth",
+                    "biometricavailable",
+                    "consumepending",
+                    "openassistantsettings",
+                    "mediastate",
+                    "mediacontrol",
+                    "opennotifsettings",
+                    "requestmediapermission",
+                    "scanlocalmedia",
+                    "searchvideos",
+                    "setbrightness",
+                    "keepscreenon",
+                    "setorientation",
+                    "enterpip",
+                    "openexternalurl",
+                    "vpnstatus",
+                    "openvpnsettings",
+                    "launchvpnapp",
+                    "launchbikehud",
+                    "bikehudstate",
+                    "setbikelockhud",
+                    "accessstatus",
+                    "requestallruntime",
+                    "openaccess",
+                    "registerListener",
+                    "register_listener",
+                    "removeListener",
+                    "remove_listener",
+                ]),
+            ),
     )
     .expect("tauri build");
 }
