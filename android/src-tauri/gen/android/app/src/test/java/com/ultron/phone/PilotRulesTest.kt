@@ -105,10 +105,22 @@ class PilotRulesTest {
     }
 
     @Test fun aPlainFirstAppNeedsNoAi() {
-        val apps = listOf("Instagram", "YouTube", "YouTube Music", "Camera", "Settings")
+        val apps = listOf("Instagram", "YouTube", "YouTube Music", "Camera", "Settings", "WhatsApp")
         fun app(said: String) = PilotRules.firstApp(said, apps)
-        for (said in listOf("Open Instagram and open reels", "open instagram", "Please open Instagram, then go to reels", "launch Instagram app and like a post", "Instagram kholo aur reels dikhao", "Instagram खोलो")) assertEquals(said, "Instagram", app(said))
+        for (said in listOf(
+            "Open Instagram and open reels",
+            "open instagram",
+            "Please open Instagram, then go to reels",
+            "launch Instagram app and like a post",
+            "Instagram kholo aur reels dikhao",
+            "Instagram खोलो",
+            "Instagram open panni reels paaru",
+            "WhatsApp la Amma ku hi anuppu",
+            "யூடியூப் ஓபன் பண்ணி தமிழ் பாட்டு போடு",
+        )) assertEquals(said, if ("WhatsApp" in said) "WhatsApp" else if ("யூடியூப்" in said) "YouTube" else "Instagram", app(said))
         assertEquals("YouTube Music", app("open YouTube Music and play a song"))
+        assertEquals(Step("click", null, "Search"), PilotRules.parse("- click \"Search\""))
+        assertEquals(Step("open", null, "YouTube"), PilotRules.parse("1. open \"YouTube\""))
         for (said in listOf("open camera settings", "open the door", "like the post in Instagram", "open Instagrammer", "scroll down", "")) assertNull(said, app(said))
     }
 

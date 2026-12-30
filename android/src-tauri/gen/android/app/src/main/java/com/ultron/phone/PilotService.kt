@@ -643,7 +643,7 @@ class PilotService : AccessibilityService() {
     // -------------------------------------------------------------- reading
     /** Mid-animation a screen can read as empty, and the AI then guesses: look again first. */
     private fun read(): Screen {
-        repeat(3) { readOnce().let { if (it.items.isNotEmpty()) return it }; SystemClock.sleep(700) }
+        repeat(5) { readOnce().let { if (it.items.isNotEmpty()) return it }; SystemClock.sleep(650) }
         return readOnce()
     }
 
@@ -893,21 +893,33 @@ class PilotService : AccessibilityService() {
         }, null) && done.poll(2, TimeUnit.SECONDS) == true
     }
 
-    private fun apps() = packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0).map { it.loadLabel(packageManager).toString() to it.activityInfo.packageName }
+    private fun installedApps(): List<InstalledApp> =
+        packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+            .mapNotNull { info ->
+                val pkg = info.activityInfo?.packageName ?: return@mapNotNull null
+                val cls = info.activityInfo?.name ?: return@mapNotNull null
+                val label = info.loadLabel(packageManager).toString().trim().ifBlank { pkg }
+                InstalledApp(label = label, pkg = pkg, activityName = cls)
+            }
+
+    private fun apps() = installedApps().map { it.label to it.pkg }
 
     private fun open(name: String, front: String): String {
         val site = Regex("""^(https?://)?([\w-]+(\.[\w-]+)+(/\S*)?)$""").find(name.trim())
         val intent = if (site != null) Intent(Intent.ACTION_VIEW, Uri.parse("https://" + site.groupValues[2])) else {
-            val apps = apps()
-            val want = name.trim().lowercase()
-            val (label, pkg) = apps.firstOrNull { it.first.lowercase() == want } ?: apps.filter { want in it.first.lowercase() || it.first.lowercase() in want }.maxByOrNull { it.first.length }
+            val match = AppMatcher.find(name, installedApps())
                 ?: return "$NO_APP \"$name\" on this phone"
+            val label = match.label
+            val pkg = match.pkg
             if (PilotRules.blocked(pkg, label)) throw Stopped("I stay out of money, password and permission apps. Please open $label yourself.")
             if (pkg == front) return "$label is already open and in front: go on from this screen, don't open it again"
-            packageManager.getLaunchIntentForPackage(pkg) ?: return "$label can't be opened"
+            packageManager.getLaunchIntentForPackage(pkg)
+                ?: Intent(Intent.ACTION_MAIN)
+                    .addCategory(Intent.CATEGORY_LAUNCHER)
+                    .setClassName(pkg, match.activityName)
         }
         val before = SystemClock.uptimeMillis()
-        try { startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) { return "it didn't open" }
+        try { startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)) } catch (_: Exception) { return "it didn't open" }
         while (lastEvent < before && SystemClock.uptimeMillis() - before < 4000) SystemClock.sleep(50)
         SystemClock.sleep(600)
         return "ok"

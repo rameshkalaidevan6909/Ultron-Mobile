@@ -1,5 +1,6 @@
 package com.ultron.phone
 
+import android.Manifest
 import android.app.Activity
 import android.app.SearchManager
 import android.content.ActivityNotFoundException
@@ -14,9 +15,11 @@ import android.os.BatteryManager
 import android.os.Handler
 import android.os.Looper
 import android.provider.AlarmClock
+import android.provider.ContactsContract
 import android.provider.MediaStore
 import android.provider.Settings
 import android.view.KeyEvent
+import androidx.core.content.ContextCompat
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
 import app.tauri.annotation.TauriPlugin
@@ -130,7 +133,9 @@ class CommandPlugin(private val activity: Activity) : Plugin(activity) {
         "torch" -> torch(a.number == 1)
         "battery" -> battery()
         // The dialer opens with the number: you press call.
-        "call" -> if (!Regex("""\+?\d{3,15}""").matches(a.text)) null else { go(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", a.text, null))); "Press call when you're ready." }
+        "call" -> if (!Regex("""\+?\d{3,15}""").matches(a.text)) null else callNumber(a.text)
+        "callcontact" -> callContact(a.text)
+        "appsearch" -> appSearch(a.text)
         "playthis" -> play(a.text.take(100))
         "whatsapp" -> whatsapp(a.text)
         "navigate" -> navigate(a.text)
@@ -218,17 +223,130 @@ class CommandPlugin(private val activity: Activity) : Plugin(activity) {
         return "Your battery is at ${b.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)} percent${if (b.isCharging) ", and charging" else ""}."
     }
 
-    /** Opens WhatsApp pre-filled with a message (or directly to a phone number when "number|message"). */
+    /** Looks up a contact's phone number by display name (requires READ_CONTACTS). */
+    private fun findContactPhone(name: String): Pair<String, String>? {
+        val want = name.trim().lowercase()
+        if (want.length < 2) return null
+        if (ContextCompat.checkSelfPermission(activity, Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) return null
+        return runCatching {
+            val cols = arrayOf(
+                ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                ContactsContract.CommonDataKinds.Phone.NUMBER,
+            )
+            var partial: Pair<String, String>? = null
+            activity.contentResolver.query(
+                ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                cols,
+                null,
+                null,
+                null,
+            )?.use { c ->
+                while (c.moveToNext()) {
+                    val display = c.getString(0)?.trim().orEmpty()
+                    val num = c.getString(1)?.replace(Regex("[^\\d+]"), "").orEmpty()
+                    if (display.isEmpty() || num.length < 6) continue
+                    val low = display.lowercase()
+                    if (low == want) return@runCatching display to num
+                    if (partial == null && (low.startsWith(want) || low.contains(" $want") || low.contains(want))) {
+                        partial = display to num
+                    }
+                }
+            }
+            partial
+        }.getOrNull()
+    }
+
+    private fun callNumber(num: String, label: String? = null): String {
+        val canCall = ContextCompat.checkSelfPermission(activity, Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED
+        val action = if (canCall) Intent.ACTION_CALL else Intent.ACTION_DIAL
+        go(Intent(action, Uri.fromParts("tel", num, null)))
+        val who = label ?: num
+        return if (canCall) "Calling $who." else "Dialing $who. Press call when ready."
+    }
+
+    private fun callContact(rawName: String): String? {
+        val clean = rawName.trim()
+        if (clean.length < 2) return null
+        if (Regex("""\+?\d{3,15}""").matches(clean.replace(Regex("[\\s()-]"), ""))) {
+            return callNumber(clean.replace(Regex("[^\\d+]"), ""))
+        }
+        if (ContextCompat.checkSelfPermission(activity, Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+            return "Allow Contacts permission in All Access Hub so I can call $clean by name."
+        }
+        val match = findContactPhone(clean) ?: return null
+        return callNumber(match.second, match.first)
+    }
+
+    /** Instant deep-app search/launch for common apps (YouTube, Chrome, Play Store, Spotify, Amazon, Flipkart, Swiggy, Zomato, Maps). */
+    private fun appSearch(payload: String): String? {
+        val parts = payload.split("|", limit = 2)
+        if (parts.size < 2) return null
+        val app = parts[0].trim().lowercase()
+        val query = parts[1].trim().take(160)
+        if (query.isBlank()) return open(app)
+        val enc = Uri.encode(query)
+        return when (app) {
+            "youtube" -> {
+                val yt = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/results?search_query=$enc"))
+                runCatching { go(Intent(yt).setPackage("com.google.android.youtube")) }.getOrElse { go(yt) }
+                "Searching YouTube for $query."
+            }
+            "playstore" -> {
+                try {
+                    go(Intent(Intent.ACTION_VIEW, Uri.parse("market://search?q=$enc&c=apps")))
+                } catch (_: ActivityNotFoundException) {
+                    go(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/search?q=$enc&c=apps")))
+                }
+                "Searching Play Store for $query."
+            }
+            "chrome", "google" -> {
+                go(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=$enc")))
+                "Searching Google for $query."
+            }
+            "spotify" -> {
+                try {
+                    go(Intent(Intent.ACTION_VIEW, Uri.parse("spotify:search:$enc")))
+                } catch (_: ActivityNotFoundException) {
+                    go(Intent(Intent.ACTION_VIEW, Uri.parse("https://open.spotify.com/search/$enc")))
+                }
+                "Searching Spotify for $query."
+            }
+            "amazon" -> {
+                go(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.amazon.in/s?k=$enc")))
+                "Searching Amazon for $query."
+            }
+            "flipkart" -> {
+                go(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.flipkart.com/search?q=$enc")))
+                "Searching Flipkart for $query."
+            }
+            "swiggy" -> {
+                go(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.swiggy.com/search?query=$enc")))
+                "Searching Swiggy for $query."
+            }
+            "zomato" -> {
+                go(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.zomato.com/search?q=$enc")))
+                "Searching Zomato for $query."
+            }
+            "maps" -> navigate(query)
+            else -> open(app)
+        }
+    }
+
+    /** Opens WhatsApp pre-filled with a message (supports "number|message", "contactName|message", or plain "message"). */
     private fun whatsapp(payload: String): String {
         val parts = payload.split("|", limit = 2)
-        val hasPhone = parts.size == 2 && Regex("""\+?\d{7,15}""").matches(parts[0].trim())
-        val msg = (if (hasPhone) parts[1] else payload).trim().take(500)
+        val rawTarget = if (parts.size == 2) parts[0].trim() else ""
+        val isPhone = rawTarget.isNotEmpty() && Regex("""\+?\d{7,15}""").matches(rawTarget)
+        val contact = if (parts.size == 2 && !isPhone && rawTarget.isNotEmpty()) findContactPhone(rawTarget) else null
+        val msg = (if (parts.size == 2) parts[1] else payload).trim().take(500)
         return try {
-            if (hasPhone) {
-                val phone = parts[0].trim().replace("+", "")
-                val url = "https://wa.me/$phone?text=${Uri.encode(msg)}"
+            if (isPhone || contact != null) {
+                var digits = (if (isPhone) rawTarget else contact!!.second).replace(Regex("[^\\d]"), "")
+                if (digits.length == 10) digits = "91$digits"
+                val url = "https://wa.me/$digits?text=${Uri.encode(msg)}"
                 go(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                "Opening WhatsApp chat. Press send when ready."
+                val who = contact?.first ?: rawTarget
+                "Opening WhatsApp chat with $who. Press send when ready."
             } else {
                 val send = Intent(Intent.ACTION_SEND).apply {
                     type = "text/plain"
@@ -309,6 +427,8 @@ class CommandPlugin(private val activity: Activity) : Plugin(activity) {
             "display" to Settings.ACTION_DISPLAY_SETTINGS, "sound" to Settings.ACTION_SOUND_SETTINGS, "battery" to Intent.ACTION_POWER_USAGE_SUMMARY,
             "storage" to Settings.ACTION_INTERNAL_STORAGE_SETTINGS, "apps" to Settings.ACTION_APPLICATION_SETTINGS,
             "location" to Settings.ACTION_LOCATION_SOURCE_SETTINGS, "notifications" to "android.settings.ALL_APPS_NOTIFICATION_SETTINGS",
+            "hotspot" to Settings.ACTION_WIRELESS_SETTINGS, "airplane" to Settings.ACTION_AIRPLANE_MODE_SETTINGS,
+            "data" to Settings.ACTION_DATA_ROAMING_SETTINGS,
         )
 
         fun clock(h: Int, m: Int) = "${if (h % 12 == 0) 12 else h % 12}:${"%02d".format(m)} ${if (h < 12) "AM" else "PM"}"

@@ -27,7 +27,7 @@ import { answer, cloudNames, errorText, forgetPcKeys, gemmaState, openKeyPage, p
 import { hydrateVault } from '../lib/vault';
 import { parseCommand, runCommand } from '../lib/commands';
 import { routineCommand } from '../lib/routines';
-import { fly, haltPilot, pilotState, whenPilotReady } from '../lib/pilot';
+import { fly, haltPilot, pilotRoutes, pilotState, whenPilotReady } from '../lib/pilot';
 import { lessons, parseTask, runTask } from '../lib/teach';
 import { facts, HANDS_NOTE, HANDS_SAID, memoryCommand, memoryNote, recitesHands } from '../lib/skills';
 import { PhoneVision } from '../components/PhoneVision';
@@ -37,7 +37,7 @@ import { ErrorReportPanel } from '../components/ErrorReportPanel';
 import type { ErrorReportInput } from '../lib/errorReport';
 import { ACCENTS, PERF_PROFILES, resolveAccent, resolveFont, themeVars, type Accent, type FontId, type PerfMode } from '../lib/themes';
 import { drawArcReactor, drawLiquidMercury, drawMatrixSwarm, resolveAmbientBg, resolveOrbStyle, type AmbientBg, type OrbStyle } from '../lib/hudCores';
-import { looksLikePhoneTask, parseAutoPilotIntent } from '../lib/autopilot';
+import { looksLikePhoneTask, parseAutoPilotIntent, parseQuickAppFallback } from '../lib/autopilot';
 import type { MissionLog } from '../components/AutoPilotDeck';
 import {
   AMBIENT_CHANNELS,
@@ -1160,7 +1160,7 @@ export function UltronPage() {
       if (
         onPhone() &&
         !sharedImage &&
-        /(?:all\s+access|grant\s+all\s+permissions?|permissions?\s+(?:open|kudu|hub)|(?:y?ellathukkum|ellathukkum|எல்லாத்துக்கும்)\s*(?:access|ஆக்சஸ்|permission))/i.test(text)
+        /(?:all\s+access|grant\s+all\s+permissions?|permissions?\s+(?:open|kudu|hub)|(?:y?ellathukkum|ellathukkum|ella|எல்லாத்துக்கும்|எல்லா)\s*(?:access|ஆக்சஸ்|permissions?|பர்மிஷன்))/i.test(text)
       ) {
         setSheet('access');
         const msg = 'Opening Ultron Master Access Hub — tap Grant All Permissions to enable everything in one tap.';
@@ -1335,11 +1335,42 @@ export function UltronPage() {
       if (autoDrive) {
         const missionText = forcedMission ?? text;
         const st = await pilotState();
-        if (st !== 'ready') {
-          setSheet('autopilot');
-          const msg = st === 'old'
-            ? 'Auto-Pilot needs Android 11 or newer.'
-            : 'Enable Ultron Pilot in Android Accessibility first — I opened the Auto-Pilot panel for you.';
+        const ways = pilotRoutes(loadLink());
+        const quickFallback = parseQuickAppFallback(missionText);
+
+        // If Accessibility or AI key is not ready yet, still execute common app tasks immediately via native deep intents!
+        if (st !== 'ready' || ways.length === 0) {
+          const quickDid = quickFallback ? await runCommand(quickFallback) : null;
+          if (runId !== runIdRef.current) return;
+          if (quickDid) {
+            const hint =
+              st !== 'ready'
+                ? ' Enable Ultron Pilot in Android Accessibility for full hands-free screen tapping.'
+                : ' Add a free Google Gemini or NVIDIA key in Settings → AI and keys for full multi-step Auto-Pilot.';
+            const msg = `${quickDid}${hint}`;
+            say({ role: 'ultron', text: msg });
+            go('speaking');
+            await playBrowser(quickDid, runId);
+            if (runId !== runIdRef.current) return;
+            abortRef.current = null;
+            return resume();
+          }
+          if (st !== 'ready') {
+            setSheet('autopilot');
+            const msg = st === 'old'
+              ? 'Auto-Pilot needs Android 11 or newer.'
+              : 'Enable Ultron Pilot in Android Accessibility first — I opened the Auto-Pilot panel for you.';
+            say({ role: 'ultron', text: msg });
+            go('speaking');
+            await playBrowser(msg, runId);
+            if (runId !== runIdRef.current) return;
+            abortRef.current = null;
+            return resume();
+          }
+          setSheet(null);
+          setSettingsPage('ai');
+          setShowSettings(true);
+          const msg = 'Auto-Pilot needs one free AI key (Google Gemini or NVIDIA) to read screens and tap buttons inside apps. I opened AI & keys for you.';
           say({ role: 'ultron', text: msg });
           go('speaking');
           await playBrowser(msg, runId);
@@ -1347,6 +1378,7 @@ export function UltronPage() {
           abortRef.current = null;
           return resume();
         }
+
         const mid = `m-${Date.now()}`;
         setRunningMission(missionText);
         setMissionLog((prev) => [{ id: mid, task: missionText, status: 'running' as const }, ...prev].slice(0, 12));
@@ -2378,6 +2410,9 @@ export function UltronPage() {
             }
           }}
           accentHex={ACCENTS[resolveAccent(settings.accent)].c}
+          hasAiKey={pilotRoutes(phoneLink).length > 0}
+          aiNames={cloudNames(phoneLink)}
+          onOpenAiKeys={() => (setSettingsPage('ai'), setShowSettings(true))}
           runningMission={runningMission}
           missionLog={missionLog}
           onLaunchMission={(task) => ask(`auto pilot: ${task}`)}

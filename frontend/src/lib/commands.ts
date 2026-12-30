@@ -94,8 +94,11 @@ const RULES: Rule[] = [
     const on = what.match(/^(.{2,}) (?:on|in|with) (youtube|spotify)$/i);
     return what.split(/\s+/).length > 10 ? null : { action: 'playthis', text: on ? on[1] : what };
   }],
-  // Offline native Pro commands: WhatsApp, Maps navigation, brightness, silent/vibrate/DND
+  // Offline native Pro commands: Contact Call, WhatsApp, Maps navigation, brightness, silent/vibrate/DND
+  ['([\\p{L}\\p{N} .\'-]{2,35}?)(?:-?ku|\\s+ku|க்கு)\\s+(?:call|phone|கால்|போன்)\\s*(?:pannu|pannunga|podu|பண்ணு|போடு)', (m) => ({ action: 'callcontact', text: m[1].trim() })],
+  ['(?:call pannu|phone pannu|கால் பண்ணு)\\s+([\\p{L}\\p{N} .\'-]{2,35})', (m) => ({ action: 'callcontact', text: m[1].trim() })],
   ['(?:whatsapp|send (?:a )?whatsapp(?: message)?)(?: to)? (\\+?[\\d ()-]{7,20})[: ,]+(.{1,300})', (m) => ({ action: 'whatsapp', text: `${m[1].replace(/[^\d+]/g, '')}|${m[2].trim()}` })],
+  ['([\\p{L}\\p{N} .\'-]{2,35}?)(?:-?ku|\\s+ku|க்கு)\\s+(?:whatsapp|வாட்ஸ்அப்)(?:-?la|\\s+la|ல)?\\s+(.{1,240}?)(?:\\s+(?:anuppu|anuppunga|send pannu|send|அனுப்பு))?', (m) => ({ action: 'whatsapp', text: `${m[1].trim()}|${m[2].trim()}` })],
   ['(?:(?:send (?:a )?)?whatsapp(?: message)?|whatsapp[- ]?la message anuppu)[: ]+(?!open(?:\\s+pannu|\\s+pannunga)?$|thira$|திற$|ஓபன்\\s+பண்ணு$)(.{1,300})', (m) => ({ action: 'whatsapp', text: m[1].trim() })],
   ['(?:navigate|directions|route)(?: me)? to (.{2,100})', (m) => ({ action: 'navigate', text: m[1].trim() })],
   ['(.{2,80}?)(?:[- ]?ku) (?:route podu|vazhi kaattu|directions kaattu|maps podu)', (m) => ({ action: 'navigate', text: m[1].trim() })],

@@ -26,6 +26,10 @@ export function AutoPilotDeck({
   upgradeAvailable = false,
   onCheckUpgrade,
   onAiGatherFeatures,
+  hasAiKey = true,
+  aiNames = [],
+  onOpenAiKeys,
+  onOpenAccess,
   sfx = true,
 }: {
   autoPilot: boolean;
@@ -37,6 +41,10 @@ export function AutoPilotDeck({
   upgradeAvailable?: boolean;
   onCheckUpgrade?: () => void;
   onAiGatherFeatures?: (focus?: string) => void;
+  hasAiKey?: boolean;
+  aiNames?: string[];
+  onOpenAiKeys?: () => void;
+  onOpenAccess?: () => void;
   sfx?: boolean;
 }) {
   const [state, setState] = useState<'checking' | 'old' | 'off' | 'ready'>('checking');
@@ -89,18 +97,20 @@ export function AutoPilotDeck({
       <style>{AUTOPILOT_CSS}</style>
 
       {/* Live Engine Status & Auto-Pilot Toggle Card */}
-      <div className={`ap-hero ${state === 'ready' ? 'ready' : ''}`}>
+      <div className={`ap-hero ${state === 'ready' && hasAiKey ? 'ready' : ''}`}>
         <div className="ap-hero-top">
           <div className="ap-orb-icon" aria-hidden>
             <Bot size={22} />
           </div>
           <div className="ap-hero-copy">
             <span className="ap-sys-tag">
-              {state === 'ready'
-                ? 'AUTOPILOT // ONLINE'
-                : state === 'old'
-                  ? 'AUTOPILOT // ANDROID 11+ REQUIRED'
-                  : 'AUTOPILOT // SETUP NEEDED'}
+              {state === 'ready' && hasAiKey
+                ? `AUTOPILOT // ONLINE (${aiNames[0] || 'AI'})`
+                : state === 'ready'
+                  ? 'AUTOPILOT // QUICK MODE (ADD FREE AI KEY)'
+                  : state === 'old'
+                    ? 'AUTOPILOT // ANDROID 11+ REQUIRED'
+                    : 'AUTOPILOT // SETUP NEEDED'}
             </span>
             <b>Ultron Autonomous Pilot</b>
           </div>
@@ -119,16 +129,36 @@ export function AutoPilotDeck({
 
         <p className="ap-desc">
           {autoPilot
-            ? 'Auto-Pilot is ACTIVE: multi-step phone commands (YouTube, WhatsApp, Chrome, Amazon, Swiggy…) automatically drive your screen hands-free.'
-            : 'Switch Auto-Pilot ON to automatically drive apps from voice or text without tapping the crosshair every time.'}
+            ? 'Auto-Pilot is ACTIVE: say any task in Tamil, Tanglish, or English (e.g. “YouTube la Leo trailer podu”, “Amma ku WhatsApp la hi anuppu”, “Swiggy la biryani order pannu”).'
+            : 'Switch Auto-Pilot ON to automatically open apps and complete tasks hands-free from voice or text.'}
         </p>
 
         {state === 'off' && (
           <div className="ap-perm">
             <ShieldAlert size={16} aria-hidden />
-            <span>Enable <b>Ultron Pilot</b> in Android Accessibility once so Auto-Pilot can tap &amp; navigate for you.</span>
+            <span>Step 1: Enable <b>Ultron Pilot</b> in Android Accessibility so Auto-Pilot can tap &amp; drive apps for you.</span>
             <button type="button" onClick={() => (playSfx('tap', sfx), void allowPilot())}>
               Enable Accessibility
+            </button>
+          </div>
+        )}
+
+        {!hasAiKey && onOpenAiKeys && (
+          <div className="ap-perm">
+            <Sparkles size={16} aria-hidden />
+            <span>Step 2: Add a <b>free Google Gemini / NVIDIA AI key</b> so Auto-Pilot can read screens &amp; tap buttons inside any app (quick open/search already works offline!).</span>
+            <button type="button" onClick={() => (playSfx('tap', sfx), onOpenAiKeys())}>
+              Add Free AI Key
+            </button>
+          </div>
+        )}
+
+        {onOpenAccess && (
+          <div className="ap-perm">
+            <CheckCircle2 size={16} aria-hidden />
+            <span>Grant all 13 phone permissions (Contacts, Calls, Mic, Accessibility, Overlay, Lock HUD) in one place.</span>
+            <button type="button" onClick={() => (playSfx('tap', sfx), onOpenAccess())}>
+              All Permissions
             </button>
           </div>
         )}

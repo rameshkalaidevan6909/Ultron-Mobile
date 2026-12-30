@@ -221,6 +221,9 @@ export function PhoneHud(p: {
   onLaunchMission?: (task: string) => void;
   onCheckUpgrade?: () => void;
   onAiGatherFeatures?: (focus?: string) => void;
+  hasAiKey?: boolean;
+  aiNames?: string[];
+  onOpenAiKeys?: () => void;
   accentHex?: string;
 }) {
   const { phase, log } = p;
@@ -651,6 +654,13 @@ export function PhoneHud(p: {
                     p.onSheet(null);
                     p.onAiGatherFeatures?.(focus);
                   }}
+                  hasAiKey={p.hasAiKey}
+                  aiNames={p.aiNames}
+                  onOpenAiKeys={() => {
+                    p.onSheet(null);
+                    p.onOpenAiKeys?.();
+                  }}
+                  onOpenAccess={() => p.onSheet('access')}
                   sfx={sfxOn}
                 />
               )}

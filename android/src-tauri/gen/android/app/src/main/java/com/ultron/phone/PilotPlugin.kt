@@ -105,6 +105,20 @@ class PilotPlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     private companion object {
-        val CLOUDS = setOf("integrate.api.nvidia.com", "openrouter.ai", "generativelanguage.googleapis.com", "api.anthropic.com", "api.openai.com", "api.z.ai")
+        val CLOUDS = setOf(
+            "integrate.api.nvidia.com",
+            "openrouter.ai",
+            "generativelanguage.googleapis.com",
+            "api.anthropic.com",
+            "api.openai.com",
+            "api.z.ai",
+            "api.groq.com",
+            "api.deepseek.com",
+            "api.mistral.ai",
+            "api.together.xyz",
+            "api.cerebras.ai",
+            "api.fireworks.ai",
+            "api.x.ai",
+        )
     }
 }

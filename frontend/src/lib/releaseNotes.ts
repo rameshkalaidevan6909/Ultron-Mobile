@@ -6,6 +6,14 @@ export type Notes = { version: string; items: [title: string, text: string][] };
 
 export const NOTES: Notes[] = [
   {
+    version: '1.6.5',
+    items: [
+      ['Auto-Pilot Engine Overhaul (Tamil, Tanglish and English)', 'Upgraded PilotService with AppMatcher app resolution, Tamil and Tanglish step-0 instant app launch, longer screen-load patience, markdown bullet parsing, and expanded AI cloud support (Google Gemini, NVIDIA, OpenRouter, Groq, DeepSeek, Mistral, OpenAI, Claude).'],
+      ['Instant Zero-Key App Actions, Contact Calling and Contact WhatsApp', 'Everyday commands ("Amma ku call pannu", "Amma ku WhatsApp la hi anuppu", "YouTube la Leo trailer podu", "Play Store la BGMI download pannu", "Amazon/Swiggy/Chrome search", "WiFi/Bluetooth on pannu") now execute instantly via native Android intents even before adding a cloud AI key.'],
+      ['Auto-Pilot Readiness Hub', 'Auto-Pilot Deck now shows live Accessibility status, AI Brain Key readiness with 1-tap Add Free AI Key setup, and a 1-tap All Permissions shortcut.'],
+    ],
+  },
+  {
     version: '1.6.4',
     items: [
       ['Fixed All Access, Speed HUD and Pro Controls Not Responding', 'Registered all 26 UltronPro native commands and live event listeners in the Tauri 2 capability manifest (build.rs) so Grant All Permissions, every Android System Switch deep link, Lock-Screen Bike Speedometer HUD, Ultron Cinema Media Scanner, Online Video Search, Auto-VPN Shield, and live voice captions all respond immediately on tap.'],
