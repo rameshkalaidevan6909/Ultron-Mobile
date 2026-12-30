@@ -29,7 +29,7 @@ import { parseCommand, runCommand } from '../lib/commands';
 import { routineCommand } from '../lib/routines';
 import { fly, haltPilot, pilotRoutes, pilotState, whenPilotReady } from '../lib/pilot';
 import { lessons, parseTask, runTask } from '../lib/teach';
-import { facts, HANDS_NOTE, HANDS_SAID, memoryCommand, memoryNote, recitesHands } from '../lib/skills';
+import { askedPilot, AUTO_PILOT_HANDS_NOTE, facts, HANDS_NOTE, HANDS_SAID, memoryCommand, memoryNote, recitesHands } from '../lib/skills';
 import { PhoneVision } from '../components/PhoneVision';
 import { IN_APP, VisionMode, visionFrame } from '../components/VisionMode';
 import { OrbParams, demoFrame, resolveOrbState, splitStatusFrames, type BrainErrorDetail, type Effort, type OrbEvent, type OrbState } from '../lib/orbStates';
@@ -1331,9 +1331,7 @@ export function UltronPage() {
         abortRef.current = null;
         return resume();
       }
-      const autoDrive = onPhone() && !sharedImage && (!!forcedMission || flyingRef.current || (!!s.autoPilot && looksLikePhoneTask(text)));
-      if (autoDrive) {
-        const missionText = forcedMission ?? text;
+      const executeAutoPilot = async (missionText: string) => {
         const st = await pilotState();
         const ways = pilotRoutes(loadLink());
         const quickFallback = parseQuickAppFallback(missionText);
@@ -1392,6 +1390,11 @@ export function UltronPage() {
         if (runId !== runIdRef.current) return;
         abortRef.current = null;
         return resume();
+      };
+
+      const autoDrive = onPhone() && !sharedImage && (!!forcedMission || flyingRef.current || (!!s.autoPilot && looksLikePhoneTask(text)));
+      if (autoDrive) {
+        return executeAutoPilot(forcedMission ?? text);
       }
       if (!sharedImage && NEW_CHAT.test(text)) {
         historyRef.current = [];
@@ -1415,7 +1418,8 @@ export function UltronPage() {
         { role: 'assistant', content: `I am Ultron, ${s.callMe || 'sir'}, an Artificial Intelligence created by your creator.` },
       ];
       // Away from the PC the phone looks things up itself; linked, the PC's brain does.
-      const looked = onPhone() && !isSynced() ? (visionRef.current || sharedImage ? '' : HANDS_NOTE) + memoryNote() + (await facts(text, abort.signal)) : '';
+      const handsRule = visionRef.current || sharedImage ? '' : s.autoPilot ? AUTO_PILOT_HANDS_NOTE : HANDS_NOTE;
+      const looked = onPhone() && !isSynced() ? handsRule + memoryNote() + (await facts(text, abort.signal)) : '';
       if (runId !== runIdRef.current) return;
       const language = replyIn(text, s.lang);
       const messages = [{ role: 'system', content: systemPrompt(s) + looked + language }, ...persona, ...historyRef.current.slice(-HISTORY_LIMIT)];
@@ -1491,23 +1495,33 @@ export function UltronPage() {
 
       let full = '';
       let pending = '';
+      let pilotHandoff = false;
       const replyStartedAt = performance.now();
       let recordedLatency = false;
       say({ role: 'ultron', text: '' });
       // Show and voice text as it arrives, one finished sentence at a time.
       const feed = (delta: string) => {
+        if (pilotHandoff) return;
         if (!recordedLatency && delta.trim()) {
           recordedLatency = true;
           setLastReplyMs(Math.max(100, Math.round(performance.now() - replyStartedAt)));
         }
         full += delta;
         pending += delta;
+        if (onPhone() && !sharedImage && s.autoPilot && askedPilot(full)) {
+          pilotHandoff = true;
+          pending = '';
+          setLog((l) => [...l.slice(0, -1), { role: 'ultron', text: 'Launching Auto-Pilot…' }]);
+          return;
+        }
         if (onPhone() && recitesHands(full)) full = pending = HANDS_SAID; // before askedLook: the note names both looks
         const to = onPhone() ? askedLook(full) : null; // the AI understood a wish for another look
         if (to) {
           setLook(to);
           full = pending = LOOK_SAID[to];
         }
+        // Hold brief prefix if it might be "[pilot]" so we never flash/speak bracket tokens
+        if (onPhone() && s.autoPilot && /^\[[a-z]*$/i.test(full.trim())) return;
         const rawVisible = onPhone() ? full.replace(/\[[^\]]*$/, '') : full;
         const shown = cleanForDisplay(rawVisible, s.creator);
         spokenRef.current = cleanForSpeech(rawVisible, s.creator);
@@ -1584,6 +1598,7 @@ export function UltronPage() {
             partial = rest;
             events.forEach(onEvent);
             if (chunk) feed(chunk);
+            if (pilotHandoff) break;
           }
         } catch {
           if (runId !== runIdRef.current) return;
@@ -1594,7 +1609,10 @@ export function UltronPage() {
       }
       for (const [url, req, headers] of full ? [] : routes) {
         try {
-          for await (const { delta } of streamTokens(url, req, abort.signal, headers)) feed(delta);
+          for await (const { delta } of streamTokens(url, req, abort.signal, headers)) {
+            feed(delta);
+            if (pilotHandoff) break;
+          }
           break;
         } catch (e) {
           if (runId !== runIdRef.current) return;
@@ -1607,6 +1625,7 @@ export function UltronPage() {
       // Phone without the PC: each of its brains in turn, until one answers.
       const reasons: string[] = [];
       for (const route of alone) {
+        if (pilotHandoff) break;
         setLocal(route.name === 'Gemma');
         try {
           // Gemma gets the short rules and no worked example: every word costs it time.
@@ -1614,14 +1633,20 @@ export function UltronPage() {
           for await (const delta of answer(route, asked, image, abort.signal)) {
             if (runId !== runIdRef.current) return;
             feed(delta);
+            if (pilotHandoff) break;
           }
-          if (full) break;
+          if (full || pilotHandoff) break;
           reasons.push(`${route.name} had no answer.`);
         } catch (e) {
           if (runId !== runIdRef.current) return;
-          if (full) break; // never splice a reply from two models
+          if (full || pilotHandoff) break; // never splice a reply from two models
           reasons.push(why(route.name, e));
         }
+      }
+      if (pilotHandoff && runId === runIdRef.current) {
+        historyRef.current.pop();
+        setLog((l) => l.slice(0, -1));
+        return executeAutoPilot(text);
       }
       if (image && reasons.length && !loadLink().google) reasons.push('A free Google key helps with photos: Settings, AI and keys.');
       if (alone.length && !full)

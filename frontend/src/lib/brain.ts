@@ -25,7 +25,7 @@ const CLOUDS: Record<Provider, { name: string; base: string; text: string[]; see
     base: 'https://integrate.api.nvidia.com/v1',
     text: ['nvidia/nemotron-3.5-lightning-30b-a3b'],
     sees: ['nvidia/nemotron-3-nano-omni-30b-a3b-reasoning', 'nvidia/nemotron-3.5-super-vl-120b-a12b'],
-    drives: ['nvidia/nemotron-3.5-super-vl-120b-a12b'],
+    drives: ['nvidia/nemotron-3.5-super-vl-120b-a12b', 'nvidia/nemotron-3.5-lightning-30b-a3b'],
     more: { reasoning_effort: 'none' },
   },
   openrouter: {
@@ -33,7 +33,7 @@ const CLOUDS: Record<Provider, { name: string; base: string; text: string[]; see
     base: 'https://openrouter.ai/api/v1',
     text: ['nvidia/nemotron-3.5-lightning:free', 'z-ai/glm-5.3:free'],
     sees: ['google/gemma-4-26b-a4b-it:free', 'google/gemma-4-31b-it:free', 'nvidia/nemotron-3.5-super-vl:free'],
-    drives: ['nvidia/nemotron-3.5-super-vl:free', 'z-ai/glm-5.3:free'],
+    drives: ['nvidia/nemotron-3.5-super-vl:free', 'z-ai/glm-5.3:free', 'nvidia/nemotron-3.5-lightning:free'],
     more: { reasoning_effort: 'none' },
   },
   google: {

@@ -411,7 +411,7 @@ export function PhoneHud(p: {
               if (phase !== 'idle') p.onCore();
               else if (p.runningMission || p.autoPilot) p.onSheet('autopilot');
               else if (playingTitle) p.onSheet('media');
-              else p.onCyclePersona?.();
+              else p.onSheet('autopilot');
             }}
             aria-label="Live status pill"
           >
@@ -458,7 +458,7 @@ export function PhoneHud(p: {
             ) : (
               <>
                 <span className={`ph-isl-dot ${p.linked ? 'on' : ''}`} />
-                <span className="ph-isl-txt">{activePersona.short} · Ready</span>
+                <span className="ph-isl-txt">Ultron · Ready</span>
               </>
             )}
           </button>
@@ -468,7 +468,7 @@ export function PhoneHud(p: {
       <header className="ph-top">
         <div className="ph-id">
           <b>ULTRON</b>
-          <span className={p.linked ? 'on' : ''}>{p.linked ? 'Linked to your PC' : `${activePersona.short} · Mobile`}</span>
+          <span className={p.linked ? 'on' : ''}>{p.linked ? 'Linked to your PC' : 'Ultron · Mobile'}</span>
         </div>
         {p.onThemes && (
           <button className="ph-ico" onClick={() => (haptic(8), playSfx('tap', sfxOn), p.onThemes?.())} aria-label="Themes">
@@ -559,9 +559,6 @@ export function PhoneHud(p: {
           <button onClick={() => (haptic(10), playSfx('tap', sfxOn), p.onSheet('access'))}><ShieldCheck size={15} aria-hidden /> All Access</button>
           {p.onMorningBrief && (
             <button onClick={() => (haptic(12), playSfx('wake', sfxOn), p.onMorningBrief?.())}><Sun size={15} aria-hidden /> Brief</button>
-          )}
-          {p.onCyclePersona && (
-            <button className="on" onClick={() => (haptic(10), playSfx('tap', sfxOn), p.onCyclePersona?.())}><Sparkles size={15} aria-hidden /> {activePersona.short}</button>
           )}
           <button onClick={() => (haptic(8), playSfx('tap', sfxOn), p.onSheet('memory'))}><Brain size={15} aria-hidden /> Memory</button>
           <button className={torchOn ? 'on' : ''} onClick={toggleTorch}><Flashlight size={15} aria-hidden /> {torchOn ? 'Torch On' : 'Torch'}</button>

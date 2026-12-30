@@ -51,7 +51,7 @@ it('keeps every setting reachable', () => {
     ['pc', ['Your PC answers with'], linked],
     ['voice', ['Language you speak', 'தமிழ் (Tamil)', 'Male', 'Female', 'Speaking speed', 'Say “Ultron” to start']],
     ['voice', ['Voice engine', 'Emma'], linked],
-    ['talk', ['AI Persona', 'Ultron Classic', 'Jarvis Butler', 'Tamil Nanban', 'Pro Coder', 'Custom Persona', 'Replies', 'Ultron calls you', 'Who made it']],
+    ['talk', ['AI Persona', 'Ultron Prime', 'Ultron Tamil', 'Ultron Pro Coder', 'Ultron Custom', 'Replies', 'Ultron calls you', 'Who made it']],
     ['talk', ['ADHD mode'], linked],
     ['look', ['16 styles', 'Iron Arc', 'Jarvis Gold', 'Matrix Emerald', 'Cyber Magenta', 'AMOLED Pitch', '8 fonts', 'Orbitron', 'Rajdhani', 'JetBrains Mono', 'Playfair Royal', 'Pro HUD Studio', 'Orb size', 'Text size', 'Sci-Fi Sound FX', 'Side / Edge HUD Rail', 'Quick Actions Rail', 'Top Status Pill', 'One-Hand Orb Gestures', 'Ambient background', 'Deep Starfield', 'Cyber Horizon', 'Neural orb', 'Arc Reactor Ring', 'Liquid Mercury', 'Cyber Matrix', 'Web orb', 'Humanoid', 'Performance &amp; battery', 'Ultra 60fps', 'Battery Saver']],
     ['pro', ['Auto-Pilot Mode', 'Floating Mini-Orb', 'Biometric App Lock', 'Side Floating Accessibility Shortcut', 'Lock-Screen Speedometer Display', 'Set as Default Assistant', 'Quick Settings Tile', 'Share to Ultron']],

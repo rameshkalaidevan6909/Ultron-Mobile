@@ -86,9 +86,21 @@ export const HANDS_NOTE =
   'One thing you can do: change your own look, a red orb or a humanoid. If the user asks you to switch to one of them, even misheard ("OB mode"), ' +
   'answer only [look:orb] or [look:humanoid]. Never write that otherwise.';
 export const HANDS_SAID = 'I can’t do that from this chat, but Pilot can: tap the crosshair next to the text box.';
+/** Used instead of HANDS_NOTE when Auto-Pilot mode is ON: tells the AI to hand phone tasks directly to Pilot instead of refusing. */
+export const AUTO_PILOT_HANDS_NOTE =
+  ' You ARE connected to Ultron Auto-Pilot on this Android phone. ' +
+  'If the user asks you to open any app, tap, type, search inside an app, send a message, call, play, book, order, take a picture, or change any phone setting, ' +
+  'NEVER say you cannot do it — reply ONLY with [pilot] so Auto-Pilot executes their request on the phone immediately. ' +
+  'Only reply in chat for general knowledge questions or conversation. ' +
+  'If the user asks to change your own look to a red orb or humanoid, reply only [look:orb] or [look:humanoid].';
 /** A small AI sometimes reads HANDS_NOTE out instead of following it (issue #306). HANDS_SAID
  *  counts too, so the rest of the note is dropped as it streams in after the swap. */
 export const recitesHands = (reply: string): boolean => /can(?:not|['’]t) open apps, tap, type/i.test(reply) || reply.includes(HANDS_SAID);
+/** True when the chat AI signals [pilot] or tries to say it cannot open apps / tap while Auto-Pilot is ON. */
+export const askedPilot = (reply: string): boolean =>
+  /\[pilot\]/i.test(reply) ||
+  recitesHands(reply) ||
+  /can(?:not|['’]t)\s+(?:open\s+(?:apps?|that\s+app|it)|tap\s+on|tap|control|interact\s+with|perform\s+actions?\s+on|do\s+that\s+(?:from|on)\s+(?:here|your\s+(?:phone|device)))/i.test(reply);
 
 export const memoryNote = (): string => {
   const items = load();

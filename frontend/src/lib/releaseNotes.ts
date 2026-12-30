@@ -6,6 +6,13 @@ export type Notes = { version: string; items: [title: string, text: string][] };
 
 export const NOTES: Notes[] = [
   {
+    version: '1.6.6',
+    items: [
+      ['Unstoppable Auto-Pilot Auto-Handoff', 'When Auto-Pilot is ON, Ultron will NEVER reply "I cannot open apps or tap on your device" — broad imperative action detection plus an automatic AI [pilot] handoff immediately launches Auto-Pilot on the phone, with fast model fallback when heavy models are busy.'],
+      ['Pure Ultron Identity (Jarvis Removed)', 'Removed the Jarvis persona and accidental persona-switch buttons/taps so Ultron Mobile always stays 100 percent Ultron.'],
+    ],
+  },
+  {
     version: '1.6.5',
     items: [
       ['Auto-Pilot Engine Overhaul (Tamil, Tanglish and English)', 'Upgraded PilotService with AppMatcher app resolution, Tamil and Tanglish step-0 instant app launch, longer screen-load patience, markdown bullet parsing, and expanded AI cloud support (Google Gemini, NVIDIA, OpenRouter, Groq, DeepSeek, Mistral, OpenAI, Claude).'],

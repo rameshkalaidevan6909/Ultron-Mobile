@@ -134,6 +134,19 @@ export function looksLikePhoneTask(raw: string): boolean {
     return true;
   }
 
+  // Broad imperative phone/app actions when Auto-Pilot is ON:
+  // "open <anything>", "message <someone>", "check my <app/inbox/messages>", "take a photo/screenshot",
+  // "download/install <app>", "order/book <thing>", "<anything> pannu / podu / anuppu / thedu / kaattu / paaru / edu"
+  if (/^(?:open|launch|start|close|exit|check my|show my|read my|send a|message|text|dm|call|dial|order|book|download|install|uninstall|take a (?:photo|picture|selfie|screenshot)|record a video|post|upload|clear|delete)\s+\S+/i.test(t)) {
+    return true;
+  }
+  if (/\b(?:open|launch|play|search|send|message|order|book|download|install|check|show|scroll|tap|click|call|screenshot|photo|selfie)\b/i.test(t) && /\b(?:app|phone|screen|chat|inbox|message|notification|reel|video|song|photo|picture|status|story|contact|browser|website|link)\b/i.test(t)) {
+    return true;
+  }
+  if (/\b(?:anuppu|anuppunga|thedu|paaru|kaattu|download pannu|install pannu|order pannu|book pannu|call pannu|message pannu|send pannu|screenshot edu|photo edu|selfie edu)\b/i.test(t)) {
+    return true;
+  }
+
   // Direct UI interaction phrasing (English + Tamil/Tanglish): "tap the search bar", "scroll down", "go back"
   if (/^(?:tap|click|scroll|swipe|type|press|go back|go home|back po|scroll pannu|click pannu|tap pannu|கீழே ஸ்க்ரோல்|மேலே ஸ்க்ரோல்|க்ளிக் பண்ணு)\b/iu.test(t)) {
     return true;
