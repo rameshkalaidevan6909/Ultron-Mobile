@@ -6,6 +6,13 @@ export type Notes = { version: string; items: [title: string, text: string][] };
 
 export const NOTES: Notes[] = [
   {
+    version: '1.6.7',
+    items: [
+      ['Instant Ultron Wake-Up (English, Tanglish and Tamil)', 'Upgraded wake-word recognition across 5 Android speech hypotheses so Ultron wakes cleanly on "Ultron", "Hey Ultron", "அல்ட்ரான்", and common phonetic STT variants like "ultra" or "altron", with an instant local chime and reply ("Yes?" / "சொல்லுங்க") instead of waiting on the cloud AI.'],
+      ['Always-Ready Hands-Free Auto-Listen and Recovery', 'Fixed Android not auto-starting or resuming the mic when Wake Word or Hands-Free is ON: Ultron now auto-arms on launch and when returning from other apps, recovers automatically from transient SpeechRecognizer blips, pulses on live partial captions, and shows a live 30-second follow-up countdown.'],
+    ],
+  },
+  {
     version: '1.6.6',
     items: [
       ['Unstoppable Auto-Pilot Auto-Handoff', 'When Auto-Pilot is ON, Ultron will NEVER reply "I cannot open apps or tap on your device" — broad imperative action detection plus an automatic AI [pilot] handoff immediately launches Auto-Pilot on the phone, with fast model fallback when heavy models are busy.'],

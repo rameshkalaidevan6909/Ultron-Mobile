@@ -37,4 +37,32 @@ class VoiceRulesTest {
         assertEquals(false, VoiceRules.isMale("English Female 1"))
         assertNull(VoiceRules.isMale("en-US-language"))
     }
+
+    @Test fun picksWakeWordHypothesisOverMishearing() {
+        assertEquals(
+            "Ultron open YouTube",
+            VoiceRules.pickBestTranscript(listOf("all train open YouTube", "ultra open YouTube", "Ultron open YouTube")),
+        )
+        assertEquals(
+            "அல்ட்ரான் யூடியூப் ஓபன் பண்ணு",
+            VoiceRules.pickBestTranscript(listOf("ஆல்ட்ரான் யூடியூப் ஓபன் பண்ணு", "அல்ட்ரான் யூடியூப் ஓபன் பண்ணு")),
+        )
+        assertEquals(
+            "ultra open whatsapp",
+            VoiceRules.pickBestTranscript(listOf("all turn open whatsapp", "ultra open whatsapp")),
+        )
+        assertEquals(
+            "open settings",
+            VoiceRules.pickBestTranscript(listOf("open settings", "open setting")),
+        )
+        assertEquals("fallback text", VoiceRules.pickBestTranscript(emptyList(), " fallback text "))
+    }
+
+    @Test fun detectsEnglishAndTamilWakeWords() {
+        assertEquals(true, VoiceRules.hasWakeWord("Hey Ultron"))
+        assertEquals(true, VoiceRules.hasWakeWord("அல்ட்ரான்"))
+        assertEquals(true, VoiceRules.hasWakeWord("ஹேய் அல்ட்ரா ஓபன் பண்ணு"))
+        assertEquals(false, VoiceRules.hasWakeWord("open youtube now"))
+    }
 }
+

@@ -12,6 +12,7 @@ import { checkNoAudio, checkOwnerPcm, ignoredNote, isIgnoredNote, type Verdict }
 import { monthStats } from '../lib/supportStats';
 import { finishedPauseMs, firstClause, oneAtATime, onlyEnglish, ringSlice, soundsFinished, sttLanguage, toWav16k, type Ring } from '../lib/utterance';
 import { shouldAutoStartMic, transcriptStandbyHint } from '../lib/handsFree';
+import { hasWakeWord, matchWakeWord, wakeAck } from '../lib/wakeWord';
 import { useSupporter } from '../lib/early';
 import { checkKey, saveKey } from '../lib/license';
 import { NeuralOrb } from '../lib/neuralOrb';
@@ -655,6 +656,11 @@ export function UltronPage() {
   const ctxRef = useRef<AudioContext | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const phoneEarsRef = useRef(false); // Android: mic on (the phone's own recognizer)
+  const userMutedPhoneRef = useRef(false); // true only when user explicitly taps core to mute
+  const wasPhoneListeningRef = useRef(false); // remembers active listening across Android background/resume
+  const phoneRetryRef = useRef(0); // consecutive transient STT errors on Android
+  const phoneRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const partialWakePulsedRef = useRef(false); // pulse orb once per utterance on partial wake word
   const resumeRef = useRef<() => void>(() => {});
   const micAnalyserRef = useRef<AnalyserNode | null>(null);
   const pcmRef = useRef<Ring | null>(null); // the last seconds of mic audio
@@ -981,11 +987,17 @@ export function UltronPage() {
   const resume = useCallback(() => {
     if (onPhone()) {
       // Android: the phone's recognizer, one sentence at a time, while the mic is on.
+      if (phoneRetryTimerRef.current) {
+        clearTimeout(phoneRetryTimerRef.current);
+        phoneRetryTimerRef.current = null;
+      }
       if (!phoneEarsRef.current) return go('idle');
+      partialWakePulsedRef.current = false;
       setHeardLive('');
       go('listening');
       void listenOnce(settingsRef.current.lang).then(
         (said) => {
+          phoneRetryRef.current = 0;
           setHeardLive('');
           if (!phoneEarsRef.current || phaseRef.current !== 'listening') return;
           if (!said) return resumeRef.current();
@@ -999,9 +1011,21 @@ export function UltronPage() {
         },
         (e) => {
           setHeardLive('');
-          phoneEarsRef.current = false;
-          go('idle');
-          setLog((l) => [...l, { role: 'system', text: `Microphone: ${(e as Error)?.message ?? e}` }]);
+          const msg = String((e as Error)?.message ?? e ?? '');
+          const fatal = /permission|no speech recognition/i.test(msg);
+          if (fatal || !phoneEarsRef.current || phoneRetryRef.current >= 6) {
+            phoneEarsRef.current = false;
+            phoneRetryRef.current = 0;
+            go('idle');
+            setLog((l) => [...l, { role: 'system', text: `Microphone: ${msg}` }]);
+            return;
+          }
+          // Transient Android STT blip (audio focus, brief disconnect, busy): keep wake-listening alive!
+          const attempt = ++phoneRetryRef.current;
+          phoneRetryTimerRef.current = setTimeout(() => {
+            phoneRetryTimerRef.current = null;
+            if (phoneEarsRef.current && !document.hidden) resumeRef.current();
+          }, Math.min(4500, 900 * attempt));
         },
       );
       return;
@@ -1757,18 +1781,35 @@ export function UltronPage() {
       // Whisper hallucinates short filler on near-silence; ignore it.
       if (said.length < 2 || /^(thank you\.?|you\.?|bye\.?|\.+)$/i.test(said)) return ignore('sounded like noise');
       if (settingsRef.current.wakeWord) {
-        // ponytail: fuzzy list of how speech-to-text tends to mishear "Ultron".
-        const WAKE = /\b(ultron|ultrons|ultran|altron|alltron|all tron|ul tron|ultra on)\b/i;
         // Only the first question needs the wake word; follow-ups within
-        // FOLLOW_UP_MS of Ultron finishing a reply are heard directly.
+        // FOLLOW_UP_MS of waking or finishing a reply are heard directly.
         const awake = Date.now() < awakeRef.current;
-        if (!awake && !WAKE.test(said)) return ignore('no “Ultron” wake word — turn it off in Settings to talk freely');
-        if (!awake) orbBeat('wakeAt');
-        said = said.replace(new RegExp(`^.*?${WAKE.source}[,.!?]?\\s*`, 'i'), '') || 'Yes?';
+        const wm = matchWakeWord(said);
+        if (!awake && !wm.matched) return ignore('no “Ultron” wake word — turn it off in Settings to talk freely');
+        if (wm.matched) {
+          awakeRef.current = Date.now() + FOLLOW_UP_MS;
+          setAwakeUntil(awakeRef.current);
+          orbBeat('wakeAt');
+          playSfx('wake', settingsRef.current.sfx !== false);
+          if (wm.bare) {
+            // Instant local wake acknowledgement (zero LLM wait) so the user can speak right away.
+            const ack = wakeAck(settingsRef.current.lang);
+            const runId = ++runIdRef.current;
+            say({ role: 'ultron', text: ack });
+            go('speaking');
+            await playBrowser(ack, runId).catch(() => undefined);
+            if (runId !== runIdRef.current) return;
+            awakeRef.current = Date.now() + FOLLOW_UP_MS;
+            setAwakeUntil(awakeRef.current);
+            resume();
+            return;
+          }
+          said = wm.command;
+        }
       }
       await respond(said, true);
     },
-    [interrupt, orbBeat, respond, resume],
+    [go, interrupt, orbBeat, playBrowser, respond, resume, say],
   );
   heardRef.current = (said) => void handleHeard(said);
   bargeRef.current = () => {
@@ -1847,6 +1888,14 @@ export function UltronPage() {
 
   const stopMic = useCallback(() => {
     stopEars();
+    if (phoneRetryTimerRef.current) {
+      clearTimeout(phoneRetryTimerRef.current);
+      phoneRetryTimerRef.current = null;
+    }
+    if (onPhone() && phoneEarsRef.current) {
+      phoneEarsRef.current = false;
+      stopNative();
+    }
     streamRef.current?.getTracks().forEach((t) => t.stop());
     streamRef.current = null;
     pcmRef.current?.stop();
@@ -1872,7 +1921,18 @@ export function UltronPage() {
       resume();
     } else if (onPhone()) {
       phoneEarsRef.current = !phoneEarsRef.current;
-      if (!phoneEarsRef.current) stopNative();
+      userMutedPhoneRef.current = !phoneEarsRef.current;
+      phoneRetryRef.current = 0;
+      if (phoneEarsRef.current) {
+        awakeRef.current = Date.now() + FOLLOW_UP_MS;
+        setAwakeUntil(awakeRef.current);
+      } else {
+        if (phoneRetryTimerRef.current) {
+          clearTimeout(phoneRetryTimerRef.current);
+          phoneRetryTimerRef.current = null;
+        }
+        stopNative();
+      }
       resume();
     } else if (streamRef.current) stopMic();
     else void startMic();
@@ -1990,6 +2050,10 @@ export function UltronPage() {
       }
       if (pending.autoListen && !appLocked) {
         playSfx('wake', settingsRef.current.sfx !== false);
+        userMutedPhoneRef.current = false;
+        phoneRetryRef.current = 0;
+        awakeRef.current = Date.now() + FOLLOW_UP_MS;
+        setAwakeUntil(awakeRef.current);
         phoneEarsRef.current = true;
         resume();
       }
@@ -2002,7 +2066,19 @@ export function UltronPage() {
     });
     let offPartial: () => void = () => {};
     void listenVoicePartial((partial) => {
-      if (active && phaseRef.current === 'listening') setHeardLive(partial);
+      if (!active || phaseRef.current !== 'listening') return;
+      setHeardLive(partial);
+      if (
+        partial &&
+        settingsRef.current.wakeWord &&
+        Date.now() >= awakeRef.current &&
+        !partialWakePulsedRef.current &&
+        hasWakeWord(partial)
+      ) {
+        partialWakePulsedRef.current = true;
+        orbBeat('wakeAt');
+        playSfx('wake', settingsRef.current.sfx !== false);
+      }
     }).then((u) => {
       if (active) offPartial = u;
       else u();
@@ -2012,7 +2088,7 @@ export function UltronPage() {
       off();
       offPartial();
     };
-  }, [appLocked, resume, runMorningBrief]);
+  }, [appLocked, orbBeat, resume, runMorningBrief]);
 
   const sendTyped = (e: React.FormEvent) => {
     e.preventDefault();
@@ -2079,47 +2155,124 @@ export function UltronPage() {
     }
   }, [tour, interrupt, stopMic]);
 
-  // Hands-free mode: auto-start listening once per session (and after the tour closes),
-  // without overriding an explicit manual mute/stop later in the same session.
+  // Hands-free & wake-word mode: auto-start listening on both desktop and Android,
+  // and cleanly pause/re-arm Android's native SpeechRecognizer across background/foreground transitions.
   const autoListenAttemptedRef = useRef(false);
+  const startActiveMic = useCallback(() => {
+    if (onPhone()) {
+      userMutedPhoneRef.current = false;
+      phoneRetryRef.current = 0;
+      phoneEarsRef.current = true;
+      resume();
+      return;
+    }
+    void startMic();
+  }, [resume, startMic]);
+
   const toggleHandsFree = (next: boolean) => {
     update({ autoListen: next });
     if (!next) {
       autoListenAttemptedRef.current = false;
+      userMutedPhoneRef.current = true;
       if (streamRef.current || phoneEarsRef.current) stopMic();
       return;
     }
     if (
       shouldAutoStartMic({
         autoListen: true,
+        wakeWord: !!settingsRef.current.wakeWord,
         tourOpen: tour !== null,
         onPhone: onPhone(),
         alreadyAttempted: false,
         micActive: !!streamRef.current || phoneEarsRef.current,
+        setupOpen: !!setup,
+        appLocked,
       })
     ) {
       autoListenAttemptedRef.current = true;
-      void startMic();
+      startActiveMic();
     }
   };
   useEffect(() => {
-    if (!settings.autoListen) {
+    if (!settings.autoListen && !settings.wakeWord) {
       autoListenAttemptedRef.current = false;
       return;
     }
     if (
       shouldAutoStartMic({
         autoListen: !!settings.autoListen,
+        wakeWord: !!settings.wakeWord,
         tourOpen: tour !== null,
         onPhone: onPhone(),
-        alreadyAttempted: autoListenAttemptedRef.current,
+        alreadyAttempted: autoListenAttemptedRef.current || (onPhone() && userMutedPhoneRef.current),
         micActive: !!streamRef.current || phoneEarsRef.current,
+        setupOpen: !!setup,
+        appLocked,
       })
     ) {
       autoListenAttemptedRef.current = true;
-      void startMic();
+      startActiveMic();
     }
-  }, [settings.autoListen, tour, startMic]);
+  }, [settings.autoListen, settings.wakeWord, tour, setup, appLocked, startActiveMic]);
+
+  // Android lifecycle: pause native SpeechRecognizer in background so Android doesn't throw audio errors,
+  // then re-arm automatically when returning to Ultron (e.g. after Auto-Pilot opens another app).
+  useEffect(() => {
+    if (!onPhone()) return;
+    let resumeTimer: ReturnType<typeof setTimeout> | null = null;
+    const onVis = () => {
+      if (resumeTimer) {
+        clearTimeout(resumeTimer);
+        resumeTimer = null;
+      }
+      if (document.hidden) {
+        wasPhoneListeningRef.current = phoneEarsRef.current;
+        if (phoneRetryTimerRef.current) {
+          clearTimeout(phoneRetryTimerRef.current);
+          phoneRetryTimerRef.current = null;
+        }
+        if (phoneEarsRef.current) {
+          phoneEarsRef.current = false;
+          stopNative();
+          if (phaseRef.current === 'listening') go('idle');
+        }
+      } else {
+        const shouldRearm =
+          !appLocked &&
+          tour === null &&
+          !setup &&
+          !userMutedPhoneRef.current &&
+          (wasPhoneListeningRef.current || !!settingsRef.current.autoListen || !!settingsRef.current.wakeWord);
+        if (shouldRearm && !phoneEarsRef.current && phaseRef.current === 'idle') {
+          resumeTimer = setTimeout(() => {
+            resumeTimer = null;
+            if (!document.hidden && !phoneEarsRef.current && !userMutedPhoneRef.current && phaseRef.current === 'idle') {
+              phoneRetryRef.current = 0;
+              phoneEarsRef.current = true;
+              resumeRef.current();
+            }
+          }, 350);
+        }
+      }
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      if (resumeTimer) clearTimeout(resumeTimer);
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, [appLocked, go, setup, tour]);
+
+  // Keep the 30-second wake follow-up countdown accurate on mobile (where the main clock ticks once/min).
+  useEffect(() => {
+    if (awakeUntil <= Date.now()) return;
+    setNow(new Date());
+    const id = setInterval(() => {
+      const t = Date.now();
+      setNow(new Date(t));
+      if (t >= awakeUntil) clearInterval(id);
+    }, 1000);
+    return () => clearInterval(id);
+  }, [awakeUntil]);
 
   useEffect(() => {
     // On mobile, avoid re-rendering the entire HUD every second when no live seconds clock is shown.
@@ -2425,6 +2578,10 @@ export function UltronPage() {
             if (on) {
               setSheet(null);
               if (onPhone()) {
+                userMutedPhoneRef.current = false;
+                phoneRetryRef.current = 0;
+                awakeRef.current = Date.now() + FOLLOW_UP_MS;
+                setAwakeUntil(awakeRef.current);
                 phoneEarsRef.current = true;
                 resume();
               }
@@ -2434,6 +2591,13 @@ export function UltronPage() {
               setRunningMission(null);
             }
           }}
+          listenHint={
+            settings.wakeWord && now.getTime() >= awakeUntil
+              ? 'Say “Ultron” to wake'
+              : settings.wakeWord
+                ? `Awake · speak now (${Math.max(0, Math.ceil((awakeUntil - now.getTime()) / 1000))}s)`
+                : 'Listening'
+          }
           accentHex={ACCENTS[resolveAccent(settings.accent)].c}
           hasAiKey={pilotRoutes(phoneLink).length > 0}
           aiNames={cloudNames(phoneLink)}

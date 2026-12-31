@@ -240,7 +240,18 @@ export function PhoneSettings(p: Props) {
               <input type="range" min="0.7" max="1.5" step="0.05" value={s.rate} onChange={(e) => update({ rate: Number(e.target.value) })} />
             </label>
             <Card>
-              <Switch name="Say “Ultron” to start" now="Follow-ups within 30 seconds don’t need it" on={s.wakeWord} onFlip={(on) => update({ wakeWord: on })} />
+              <Switch
+                name="Hands-free auto-listen"
+                now="Automatically listen when Ultron opens or resumes"
+                on={!!s.autoListen}
+                onFlip={(on) => update({ autoListen: on })}
+              />
+              <Switch
+                name="Say “Ultron” to start"
+                now="Wakes on “Ultron”, “Hey Ultron”, or “அல்ட்ரான்” · 30s follow-up"
+                on={s.wakeWord}
+                onFlip={(on) => update(on ? { wakeWord: true, autoListen: true } : { wakeWord: false })}
+              />
             </Card>
           </>
         )}

@@ -213,17 +213,14 @@ class VoicePlugin(private val activity: Activity) : Plugin(activity) {
             override fun onResults(results: Bundle) {
                 if (pending !== invoke || recognizer !== r) return
                 val list = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                val text = list?.firstOrNull { !it.isNullOrBlank() } ?: lastPartial
+                val text = VoiceRules.pickBestTranscript(list, lastPartial)
                 answer(invoke, text)
             }
 
             override fun onPartialResults(partialResults: Bundle?) {
                 if (pending !== invoke || recognizer !== r) return
-                val partial = partialResults
-                    ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                    ?.firstOrNull { !it.isNullOrBlank() }
-                    ?.trim()
-                    .orEmpty()
+                val list = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                val partial = VoiceRules.pickBestTranscript(list, "")
                 if (partial.isNotEmpty()) {
                     lastPartial = partial
                     emitPartial(partial)
@@ -232,11 +229,13 @@ class VoicePlugin(private val activity: Activity) : Plugin(activity) {
 
             override fun onError(error: Int) {
                 if (pending !== invoke || recognizer !== r) return
-                // If user already spoke words before timeout/no-match/client error, NEVER throw them away!
+                // If user already spoke words before timeout/no-match/network/client error, NEVER throw them away!
                 if (lastPartial.isNotBlank() && (
                         error == SpeechRecognizer.ERROR_NO_MATCH ||
                         error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT ||
-                        error == SpeechRecognizer.ERROR_CLIENT
+                        error == SpeechRecognizer.ERROR_CLIENT ||
+                        error == SpeechRecognizer.ERROR_NETWORK ||
+                        error == SpeechRecognizer.ERROR_NETWORK_TIMEOUT
                     )
                 ) {
                     answer(invoke, lastPartial)
@@ -246,7 +245,17 @@ class VoicePlugin(private val activity: Activity) : Plugin(activity) {
                 when (error) {
                     // Normal silence / timeout: short cooldown so Android AudioRecord resets cleanly
                     SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> {
-                        mainHandler.postDelayed({ answer(invoke, "") }, 220L)
+                        mainHandler.postDelayed({ answer(invoke, "") }, 240L)
+                    }
+                    // Brief network blip during continuous wake listening: recover gracefully instead of dying
+                    SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> {
+                        destroyRecognizer()
+                        if (++disconnects <= 3) {
+                            mainHandler.postDelayed({ begin(invoke, requestedLang) }, 650L * disconnects)
+                        } else {
+                            disconnects = 0
+                            mainHandler.postDelayed({ answer(invoke, "") }, 1100L)
+                        }
                     }
                     // Busy / client / audio lock: destroy & rebuild recognizer with cooldown so we NEVER tight-loop
                     SpeechRecognizer.ERROR_RECOGNIZER_BUSY, SpeechRecognizer.ERROR_CLIENT, SpeechRecognizer.ERROR_AUDIO -> {
@@ -255,7 +264,7 @@ class VoicePlugin(private val activity: Activity) : Plugin(activity) {
                             mainHandler.postDelayed({ begin(invoke, requestedLang) }, 380L * disconnects)
                         } else {
                             disconnects = 0
-                            mainHandler.postDelayed({ answer(invoke, "") }, 500L)
+                            mainHandler.postDelayed({ answer(invoke, "") }, 600L)
                         }
                     }
                     // Language pack missing (common for ta-IN on some phones): auto-fallback to en-IN / default
@@ -268,14 +277,14 @@ class VoicePlugin(private val activity: Activity) : Plugin(activity) {
                             fail(invoke, error)
                         }
                     }
-                    // Service dropped: rebuild with progressive backoff
+                    // Service dropped: rebuild with progressive backoff, then return "" instead of killing hands-free
                     SpeechRecognizer.ERROR_SERVER_DISCONNECTED -> {
                         destroyRecognizer()
                         if (++disconnects <= 3) {
-                            mainHandler.postDelayed({ begin(invoke, requestedLang) }, 800L * disconnects)
+                            mainHandler.postDelayed({ begin(invoke, requestedLang) }, 750L * disconnects)
                         } else {
                             disconnects = 0
-                            fail(invoke, error)
+                            mainHandler.postDelayed({ answer(invoke, "") }, 1200L)
                         }
                     }
                     else -> fail(invoke, error)
@@ -300,12 +309,17 @@ class VoicePlugin(private val activity: Activity) : Plugin(activity) {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, activeLang)
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, activity.packageName)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1800L)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1400L)
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2000L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 2500L)
             putStringArrayListExtra(
                 "android.speech.extra.BIASING_STRINGS",
-                arrayListOf("Ultron", "Auto Pilot", "orb mode", "humanoid mode", "Pilot", "petrol", "mileage", "video"),
+                arrayListOf(
+                    "Ultron", "Hey Ultron", "OK Ultron", "அல்ட்ரான்",
+                    "Auto Pilot", "YouTube", "WhatsApp", "Google Maps",
+                    "open", "call", "petrol", "mileage", "video",
+                ),
             )
         }
         runCatching { r.startListening(intent) }.onFailure {

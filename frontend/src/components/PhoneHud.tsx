@@ -225,6 +225,7 @@ export function PhoneHud(p: {
   aiNames?: string[];
   onOpenAiKeys?: () => void;
   accentHex?: string;
+  listenHint?: string;
 }) {
   const { phase, log } = p;
   const chatRef = useRef<HTMLDivElement>(null);
@@ -299,7 +300,7 @@ export function PhoneHud(p: {
   const head = p.heard || (waiting ? asked : talked && reply ? reply : p.vision ? '' : greeting(p.callMe));
   const showRichCard = !p.vision && !p.heard && !waiting && talked && !!reply && isRichReply(reply);
   const size = head.length < 70 ? 'l' : head.length < 190 ? 'm' : 's';
-  const state = { idle: gesturesOn ? 'Tap to talk · Swipe orb' : 'Tap the core to talk', listening: 'Listening', thinking: p.local ? 'Thinking on this phone. The first answer takes the longest.' : 'Thinking', speaking: 'Speaking' }[phase];
+  const state = { idle: gesturesOn ? 'Tap to talk · Swipe orb' : 'Tap the core to talk', listening: p.listenHint || 'Listening', thinking: p.local ? 'Thinking on this phone. The first answer takes the longest.' : 'Thinking', speaking: 'Speaking' }[phase];
   const busy = phase === 'thinking' || phase === 'speaking';
   const typed = !!p.draft.trim();
   const note = last?.role === 'system' ? last.text : p.waking ? 'The humanoid is loading. It needs the internet for that.' : '';

@@ -23,8 +23,14 @@ describe('shouldAutoStartMic', () => {
     expect(shouldAutoStartMic({ ...ready, tourOpen: true })).toBe(false);
   });
 
-  it('does not auto-start on mobile phone view', () => {
-    expect(shouldAutoStartMic({ ...ready, onPhone: true })).toBe(false);
+  it('auto-starts on mobile phone when hands-free or wake word is enabled', () => {
+    expect(shouldAutoStartMic({ ...ready, onPhone: true })).toBe(true);
+    expect(shouldAutoStartMic({ ...ready, autoListen: false, wakeWord: true, onPhone: true })).toBe(true);
+  });
+
+  it('waits while setup wizard or biometric app lock is open', () => {
+    expect(shouldAutoStartMic({ ...ready, onPhone: true, setupOpen: true })).toBe(false);
+    expect(shouldAutoStartMic({ ...ready, onPhone: true, appLocked: true })).toBe(false);
   });
 
   it('does not re-start after the user already stopped it this session', () => {
